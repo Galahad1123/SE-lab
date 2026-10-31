@@ -1,0 +1,15 @@
+import { Command } from './Command.ts';
+import type { SvgDocument } from '../domain/SvgDocument.ts';
+export class EditCommand extends Command {
+  private before?: SvgDocument;
+  private after?: SvgDocument;
+  readonly description: string;
+  private action: (document: SvgDocument) => void;
+  constructor(description: string, action: (document: SvgDocument) => void) { super(); this.description=description; this.action=action; }
+  execute(document: SvgDocument): SvgDocument {
+    const working=document.clone(); this.action(working);
+    this.before=document.clone(); this.after=working.clone(); return working;
+  }
+  undo(): SvgDocument { if (!this.before) throw new Error('command not executed'); return this.before.clone(); }
+  redo(): SvgDocument { if (!this.after) throw new Error('command not executed'); return this.after.clone(); }
+}

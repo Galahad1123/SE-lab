@@ -12,6 +12,8 @@ export abstract class Shape {
   get label(): string { return `${this.tag}#${this.id}`; }
   get children(): readonly Shape[] { return []; }
   get text(): string { return ''; }
+  appendText(value: string): void { if (value.trim()) throw new Error('unexpected text'); }
+  details(): string { return this.entries().map(([k,v])=>`${k}=${v}`).join(' '); }
   entries(): [string, string][] { return [...this.attributes]; }
   set(attr: string, value: string): void {
     if (![...this.geometry, 'fill', 'stroke', 'stroke-width'].includes(attr)) throw new Error(`unknown attribute: ${attr}`);
