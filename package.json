@@ -1,0 +1,7 @@
+{
+  "name": "svg-editor-lab", "version": "0.1.0", "private": true, "type": "module",
+  "scripts": {"cli": "node src/main.ts", "test": "node --test test/*.test.ts", "check": "tsc --noEmit"},
+  "engines": {"node": ">=24"},
+  "dependencies": {"sax": "^1.4.1"},
+  "devDependencies": {"@types/node": "^24.0.0", "@types/sax": "^1.2.7", "typescript": "^5.9.0"}
+}
