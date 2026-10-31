@@ -109,4 +109,4 @@ INFRA --> IO
 | SVG 文件 | 严格 XML、重复与缺失 ID、Unicode/实体转义、序列化稳定往返、真实文件保存读取 |
 | CLI | 无文档提示、help、注释、引号错误恢复 |
 
-另有 `examples/flowchart.commands` 端到端回放，生成浏览器可打开的 SVG。未进行 GUI 浏览器截图验收，也未宣称覆盖任意外部 SVG。Git 分步记录代码阶段，final 标记最终验证版本；远程提交仍需仓库地址。
+另有 `examples/flowchart.commands` 端到端回放，生成浏览器可打开的 SVG。未进行 GUI 浏览器截图验收，也未宣称覆盖任意外部 SVG。Git 分步记录代码阶段，final 标记最终验证版本。用户随后提供远程仓库 `https://github.com/Galahad1123/SE-lab.git`，提交交付时将分支与 final 标签推送至该仓库。

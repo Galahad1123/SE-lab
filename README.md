@@ -40,5 +40,5 @@ Start-Process examples/flowchart.svg
 ## 提交状态
 
 已按模型、命令与 IO、测试与文档分步提交，并在验证通过后创建 `final` 标签。
-尚未提供远程仓库地址，远程推送待完成；课程截止时间也未提供，无法确认是否满足时间要求。
+远程仓库为 https://github.com/Galahad1123/SE-lab.git 。课程截止时间未提供，无法确认是否满足时间要求。
 本地提交使用 `Lab Developer <lab@local>` 标记，不冒用个人身份。
