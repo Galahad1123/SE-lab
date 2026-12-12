@@ -33,7 +33,7 @@ function fixture(t: TestContext) {
     assert.equal(cli.stderr, '');
     return cli.stdout.trimEnd().split('\n');
   }
-  return { plugin, run };
+  return { config, plugin, run };
 }
 
 // 在临时目录生成普通 ESM 包，通过真实 Node 模块解析和真实注册表执行。
@@ -152,4 +152,35 @@ test('按包名可只声明 ESM import 入口，错误的构造器不影响后�
   assert.deepEqual(run({ plugins: [{ module: './broken' }, { module: 'esm-only' }] }, 'ok\n'), [
     'error: plugin failed to activate: broken (constructor)', banner, 'ok',
   ]);
+});
+
+test('本地插件缺少自己的清单时拒绝加载，不借用上级清单或执行入口', t => {
+  const { config, plugin, run } = fixture(t);
+  const root = dirname(config);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'svg-editor-lab', type: 'module' }));
+  mkdirSync(join(root, 'orphan'));
+  writeFileSync(join(root, 'orphan/index.js'), 'throw Error("不应执行入口")');
+  mkdirSync(join(root, 'empty'));
+  plugin('later', 'ok', command('ok'));
+  const missing = ['./orphan', './orphan/index.js', './empty'];
+  const output = run({ plugins: [...missing, './later'].map(module => ({ module })) }, 'ok\ninit\n');
+  assert.deepEqual(output, [
+    ...missing.map(module => `error: plugin failed to activate: ${module} (missing package.json)`),
+    banner, 'ok', 'canvas 800x600 created',
+  ]);
+});
+
+test('本地目录和已安装包均读取包根清单，不将 dist 内的模块格式声明当插件清单', t => {
+  const { config, run } = fixture(t);
+  for (const [path, name] of [['local', 'local'], ['node_modules/@demo/pkg', 'installed']]) {
+    const dir = join(dirname(config), path);
+    mkdirSync(join(dir, 'dist'), { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name, main: './dist/index.js', exports: { import: './dist/index.js' }, contributes: { commands: [name] },
+    }));
+    writeFileSync(join(dir, 'dist/package.json'), '{"type":"module"}');
+    writeFileSync(join(dir, 'dist/index.js'), command(name));
+  }
+  const output = run({ plugins: [{ module: './local' }, { module: '@demo/pkg' }] }, 'local\ninstalled\n');
+  assert.deepEqual(output, [banner, 'local', 'installed']);
 });

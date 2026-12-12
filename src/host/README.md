@@ -41,7 +41,7 @@ B 在配置里添加一项，无需改已有 TypeScript。下面是一份可放�
 
 - `plugins` 必须为数组，空数组只启用内置能力。模块名必填且非空。`enabled` 默认为 true，false 时跳过解析、求值和激活。可选的 `options` 是 JSON 对象，原样作为 `activate(ctx, options)` 的第二个参数传入，缺省是 undefined。命令行不会将参数转成插件选项。
 - [PluginModule.resolve](PluginModule.ts) 用配置文件位置解析相对路径，不改变进程工作目录。支持 `./`、`../` 开头的文件或目录以及绝对路径。目录应像本仓库各包那样声明 `main`，指向可由运行环境直接执行的入口。裸包名和作用域包名由 `import-meta-resolve` 按 ESM 的 import 条件从配置所在位置解析，支持隐藏 package.json 的 exports。安装到 node_modules 的包应分发可执行的 JavaScript。
-- 入口最近的 package.json 提供包名和 `contributes`。默认导出为无参插件类，每次装配创建新实例。注册只允许在同步 `activate` 内完成。四类名称数组及接口详见 [接入指南](../../doc/PLUGIN_GUIDE.md) 和 [SDK](../public.ts)。
+- 本地目录使用该目录自己的 `package.json`，直接指定入口文件则使用同目录清单。入口在 `dist/` 下时，建议配置插件根目录并用 `main` 指向入口。已安装的包按包名查找根清单。缺少清单时在执行入口前报告 `missing package.json`，继续加载下一项。默认导出为无参插件类，每次装配创建新实例。注册只允许在同步 `activate` 内完成。四类名称数组及接口详见 [接入指南](../../doc/PLUGIN_GUIDE.md) 和 [SDK](../public.ts)。
 - 配置文件是执行本机插件代码的入口，应使用可信包。注册回滚只保护注册表，不能撤回模块求值时发生的外部操作。
 
 ## ADR · 配置及清单在何时校验
@@ -64,4 +64,4 @@ node --test src/host/PluginLoader.test.ts
 npm run verify
 ```
 
-[加载器测试](PluginLoader.test.ts) 最初的四组真实进程测试都失败，旧入口忽略了配置。接入后这四组通过，另用探针插件验证方式 A 的暂存回滚和选项。追加只提供 exports.import 的包时，单用 createRequire.resolve 会走 require 条件，报没有入口。为此将包名解析改为 import-meta-resolve 4.2.0，保留本地目录的 main 解析。根 package.json 和 pnpm-lock.yaml 只新增这一项运行依赖，没有用依赖元数据承担装配逻辑。六组测试均通过。
+[加载器测试](PluginLoader.test.ts) 最初的四组真实进程测试都失败，旧入口忽略了配置。接入后这四组通过，另用探针插件验证方式 A 的暂存回滚和选项。追加只提供 exports.import 的包时，单用 createRequire.resolve 会走 require 条件，报没有入口。为此将包名解析改为 import-meta-resolve 4.2.0，保留本地目录的 main 解析。根 package.json 和 pnpm-lock.yaml 只新增这一项运行依赖，没有用依赖元数据承担装配逻辑。补充两个清单测试后，复现了无清单的子目录误用宿主清单、构建目录的模块格式声明遮蔽包根清单这两种情况。按模块形式确定清单位置后，八组测试均通过。
