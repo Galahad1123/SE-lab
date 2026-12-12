@@ -1,0 +1,13 @@
+dir
+init 800 600
+stats
+create g group
+create rect r 0 0 10 20 in group
+create text message 1 2 "hello" in group
+create circle c 0 0 5
+stats
+dir
+undo
+stats
+redo
+stats

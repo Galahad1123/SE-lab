@@ -1,0 +1,20 @@
+svg-editor 0.1 — type 'help' for commands
+[DIR]  docs
+[DIR]  plugins
+[FILE]  .dot
+[FILE]  demo.svg
+canvas 800x600 created
+(total 0, containers 0)
+g#group created
+rect#r created in g#group
+text#message created in g#group
+circle#c created
+rect: 1  text: 1  circle: 1  (total 3, containers 1)
+[DIR]  docs
+[DIR]  plugins
+[FILE]  .dot
+[FILE]  demo.svg
+undone: circle#c created
+rect: 1  text: 1  (total 2, containers 1)
+redone: circle#c created
+rect: 1  text: 1  circle: 1  (total 3, containers 1)
