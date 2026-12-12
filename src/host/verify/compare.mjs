@@ -16,9 +16,10 @@ writeFileSync(empty, '{"plugins":[]}');
 
 // 直接读 Git 中的源文件，复用上层 node_modules，不切换分支，也不用当前工作树冒充基线。
 const git = (...args) => execFileSync('git', args, { cwd: root });
+const commit = ref => git('rev-parse', '--verify', '--end-of-options', ref + '^{commit}').toString().trim();
 function historicalEntry(tag, ref = 'refs/tags/' + tag) {
-  const revision = git('rev-parse', '--verify', ref + '^{commit}').toString().trim();
-  const files = git('ls-tree', '-rz', '--name-only', revision, '--', 'src', 'package.json')
+  const revision = commit(ref);
+  const files = git('ls-tree', '-rz', '--name-only', revision, '--', 'src', 'package.json', 'plugins.config.json')
     .toString().split('\0').filter(Boolean);
   assert.ok(files.includes('src/main.ts'), tag + ' 缺少 CLI 入口');
   const dir = join(temp, tag);
@@ -109,28 +110,47 @@ test('stats 和 dir 在同一固定目录下两种装配输出与独立样本一
   compareExtensions(run, join(samples, 'commands.expected'));
 });
 
-// B 的配置演示在独立分支。默认回放只依赖主仓库历史。
-const codeCommit = '22b74469ff50e9c69aeb67377cc36da12144c93d';
-const configCommit = '108f036e384c483996ee5af7305659c57e978bf5';
 if (process.argv.includes('--history')) {
-  test('同父 box 演示，原代码装配与当前宿主加载原配置一致', t => {
-    const exists = spawnSync('git', ['cat-file', '-e', configCommit + '^{commit}'], { cwd: root });
-    assert.equal(exists.status, 0, '缺少配置演示提交 108f036，取回方式见 src/host/verify/README.md');
-    assert.deepEqual(git('rev-parse', codeCommit + '^'), git('rev-parse', configCommit + '^'));
-    const changed = git('diff', '--name-only', codeCommit, configCommit).toString().trim().split('\n');
+  test('同父 box 演示，两个历史版本各自独立完成装配', () => {
+    const refs = process.argv.slice(process.argv.indexOf('--history') + 1);
+    if (!refs.length) {
+      for (const name of ['codex/demo-box-code', 'codex/demo-box-config']) {
+        refs.push(git('branch', '--list', name).length ? 'refs/heads/' + name : 'refs/remotes/origin/' + name);
+      }
+    }
+    assert.equal(refs.length, 2, '请提供 --history 或 --history <代码版> <配置版>');
+    const [codeRef, configRef] = refs.map(commit);
+    const parent = commit(codeRef + '^');
+    assert.equal(commit(configRef + '^'), parent, '两份演示必须来自同一个父提交');
+    const changed = git('diff', '--name-only', codeRef, configRef).toString().trim().split('\n');
     assert.deepEqual(changed, ['plugins.config.json', 'src/main.ts']);
-    const packages = ['stats', 'dir', 'box'].map(name => 'src/plugins/plugin-' + name);
-    assert.equal(git('diff', '--name-only', configCommit, '--', ...packages).length, 0, '演示插件已有改动');
+    for (const [mode, ref] of [['A', codeRef], ['B', configRef]]) {
+      execFileSync(process.execPath, [join(import.meta.dirname, 'check-diff.mjs'), mode, ref, 'plugin-box'],
+        { cwd: root, stdio: 'inherit' });
+    }
 
-    // 原配置早于加载器。保留相对路径基准，在根目录用独占临时文件传给当前入口。
-    const originalConfig = temp + '.json';
-    writeFileSync(originalConfig, git('show', configCommit + ':plugins.config.json'), { flag: 'wx' });
-    t.after(() => rmSync(originalConfig, { force: true }));
-    const input = join(temp, 'box-history.txt');
-    writeFileSync(input, git('show', codeCommit + ':src/plugins/test/box.txt'));
-    const run = session(input, 'flowchart-box.svg');
-    const code = run(historicalEntry('box-code', codeCommit), '--plugins');
-    assert.deepEqual(code.stdout, git('show', codeCommit + ':src/plugins/test/box.expected'));
-    assert.deepEqual(run(entry, '--config', originalConfig), code);
+    // 两个入口、插件、命令、预期和配置全部取自历史快照，不借用工作树的加载器。
+    const a = historicalEntry('box-code', codeRef);
+    const b = historicalEntry('box-config', configRef);
+    const run = session(join(dirname(a), 'plugins/test/box.txt'), 'flowchart-box.svg');
+    const code = run(a, '--plugins');
+    assert.deepEqual(code.stdout, readFileSync(join(dirname(a), 'plugins/test/box.expected')));
+    const configured = run(b, '--config', resolve(dirname(b), '../plugins.config.json'));
+    assert.doesNotMatch(configured.stdout.toString(), /^error:/m);
+    assert.deepEqual(configured, code, '历史装配的标准输出或 SVG 不同');
+
+    // 接入前的宿主已经能够用两条路径加载 stats 和 dir，且尚不识别 box。
+    const base = historicalEntry('box-parent', parent);
+    const commands = join(dirname(base), 'plugins/test/commands');
+    const checkCommands = session(commands + '.txt', undefined, ['docs', 'plugins'], {
+      '.dot': Buffer.alloc(0), 'demo.svg': Buffer.alloc(0),
+    });
+    const probe = join(temp, 'before-box.txt');
+    writeFileSync(probe, 'init\ncreate box n 0 0 160 60 "test"\n');
+    const checkBox = session(probe);
+    for (const args of [['--plugins'], ['--config', resolve(dirname(base), '../plugins.config.json')]]) {
+      assert.deepEqual(checkCommands(base, ...args).stdout, readFileSync(commands + '.expected'));
+      assert.match(checkBox(base, ...args).stdout.toString(), /^error: unknown shape type: box\b/m);
+    }
   });
 }

@@ -1,6 +1,6 @@
 # 双装配与提交差异验证
 
-在完整克隆的仓库根目录安装依赖，使用 Node.js 24 及以上版本。以下命令不切换分支，不需要改变本地标签。
+在带历史标签的完整克隆中使用 Node.js 24 及以上版本。常规检查已并入 `npm test`，运行 `npm run verify` 会一并执行。只排查某组用例时，可以在仓库根目录单独运行下列命令。
 
 ```sh
 node --test src/host/verify/compare.mjs
@@ -32,23 +32,35 @@ node src/host/verify/check-diff.mjs A 22b7446 plugin-box
 node src/host/verify/check-diff.mjs A 59c3e02 plugin-modified-star
 ```
 
-同一父提交 `af04bfb` 的配置装配演示在 B 的独立分支。若本地还没有 `108f036`，先从该分支取回对象，再检查两种接入方式的快照。
+## 独立回放两份 box 演示
+
+早期的 `22b7446` 和 `108f036` 展示了两种文件差异。当时的入口尚未实现 `--config`，单独启动 `108f036` 会报 `unknown shape type: box`。补充演示保留原历史。从 `af04bfb` 建立共同父提交 `4be3960`，引入与 `d50e1b8` 相同的加载器和依赖，两个入口先只装配 stats 与 dir。以下两个子提交直接复用 B 在 `22b7446` 提交的插件、测试和样本。
+
+| 演示分支 | 新增内容 | 改动的装配文件 |
+|---|---|---|
+| `codex/demo-box-code`（`406eca1`） | box 包及其测试、样本 | `src/main.ts` |
+| `codex/demo-box-config`（`18fc627`） | 同一份 box 包及其测试、样本 | `plugins.config.json` |
+
+默认六项检查无需演示分支。显式使用 `--history` 时额外运行第七项，优先查找同名本地分支，其次查找本地已有的 `origin` 远程跟踪分支。也可依次传入代码版和配置版的两个分支名或提交号。只运行下列命令之一即可。
 
 ```sh
-git fetch https://github.com/Monthlyaway/SE-lab.git ycy/phase2-box-config
-node src/host/verify/check-diff.mjs B 108f036 plugin-box
-git diff --name-status 22b7446 108f036
 node src/host/verify/compare.mjs --history
+node src/host/verify/compare.mjs --history 406eca1 18fc627
 ```
 
-两份 box 快照只相差 `src/main.ts` 和 `plugins.config.json`。前者接入代码装配，后者记录配置。两个演示提交都早于配置加载器。默认回放不依赖 `108f036`。显式传入 `--history` 后，回放脚本会增加一次不带星号的历史对照。它核对两个提交的父提交、快照差异和三个演示插件的内容，从 `22b7446` 读取命令文件并启动当时的 `--plugins`，再由当前宿主读取 `108f036` 的原配置。配置字节写入根目录的独占临时文件，保持模块相对路径不变。两次输出均须与当时的 `box.expected` 一致，两份 SVG 也必须相同。
+回放脚本确认两次接入有共同父提交，分别调用 `check-diff.mjs` 检查 A、B 的文件边界，核对两份演示快照只相差上述两个装配文件。它将三个版本的源码、清单、测试样本与配置从 Git 提取到各自的临时目录，分别运行各自的入口。
+
+- 父提交的 `--plugins` 和 `--config` 均须在固定目录通过 `commands.expected`，并在创建 box 时报告未知类型。
+- 代码版使用自己的 `--plugins`，配置版使用自己的 `--config` 和根配置。两次读取同一份历史 `box.txt`，在同一工作目录执行。输出须与当时的 `box.expected` 逐字节一致，生成的 `flowchart-box.svg` 也须逐字节相同。
+
+## 文件边界与配套变更
 
 脚本先核实两边快照均有内核和内置插件，再确认被排除的目录是本次新加且包含 `package.json` 的包。Git 对不存在的路径也可能返回空差异，直接拿空输出当证据会漏掉路径拼写错误。脚本通过 `:(exclude)` 排除新包，检查剩余文件。方式 A 要求修改 `src/main.ts`，方式 B 要求新增或修改 `plugins.config.json`。其他运行文件发生变动即失败。允许的测试、文档和依赖元数据会逐项列出供人工审查。
 
 | 提交 | 须另行说明的变更 |
 |---|---|
 | `af04bfb` | `src/plugins/README.md` 说明插件用法与目录适配器。测试目录内 `commands.test.mjs` 检查注册和历史，`commands-session.test.mjs` 检查真实 CLI，`commands.txt` 和 `commands.expected` 分存命令和输出 |
-| `22b7446`、`108f036` | 测试目录内 `box.test.mjs` 验证组合、撤销与持久化，`box.txt` 和 `box.expected` 分存流程图输入与当时的输出 |
+| `22b7446`、`108f036` 及补充演示分支 | 测试目录内 `box.test.mjs` 验证组合、撤销与持久化，`box.txt` 和 `box.expected` 分存流程图输入与当时的输出 |
 | `59c3e02` | `src/plugins/README.md` 记录保存基线、祖先传播与演示步骤，`modified-star.test.mjs` 验证标签共存、历史和读写 |
 
-四次接入均未改变根依赖与锁文件。文件边界检查无法判断允许修改的文件里是否隐藏了额外运行逻辑，评审时仍需查看实际补丁。
+以上接入均未改变根依赖与锁文件。文件边界检查无法判断允许修改的文件里是否隐藏了额外运行逻辑，评审时仍需查看实际补丁。
