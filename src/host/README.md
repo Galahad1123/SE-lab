@@ -59,9 +59,6 @@ B 在配置里添加一项，无需改已有 TypeScript。下面是一份可放�
 
 ## 验证与实现修正
 
-```sh
-node --test src/host/PluginLoader.test.ts
-npm run verify
-```
+在仓库根目录运行 `npm run verify`。现有 `npm test` 统一执行核心、加载器、接入差异、度量和双装配回放测试，`verify` 在测试前后分别执行类型检查与三份 Phase 1 兼容性回放。常规测试需要带 `final`、`p2-cli-core` 标签的完整 Git 历史，无需额外演示分支。仅检查核心仍可使用 `npm run test:core`。
 
 [加载器测试](PluginLoader.test.ts) 最初的四组真实进程测试都失败，旧入口忽略了配置。接入后这四组通过，另用探针插件验证方式 A 的暂存回滚和选项。追加只提供 exports.import 的包时，单用 createRequire.resolve 会走 require 条件，报没有入口。为此将包名解析改为 import-meta-resolve 4.2.0，保留本地目录的 main 解析。根 package.json 和 pnpm-lock.yaml 只新增这一项运行依赖，没有用依赖元数据承担装配逻辑。补充两个清单测试后，复现了无清单的子目录误用宿主清单、构建目录的模块格式声明遮蔽包根清单这两种情况。按模块形式确定清单位置后，八组测试均通过。
