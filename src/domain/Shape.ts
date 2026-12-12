@@ -15,6 +15,10 @@ export abstract class Shape {
   appendText(value: string): void { if (value.trim()) throw new Error('unexpected text'); }
   details(): string { return this.entries().map(([k,v])=>`${k}=${v}`).join(' '); }
   entries(): [string, string][] { return [...this.attributes]; }
+  /** Plugins override for serialized metadata such as data-kind. */
+  serializationEntries(): [string, string][] { return this.entries(); }
+  /** Reject broken composite invariants before a transaction commits. */
+  validate(): void {}
   set(attr: string, value: string): void {
     if (![...this.geometry, 'fill', 'stroke', 'stroke-width'].includes(attr)) throw new Error(`unknown attribute: ${attr}`);
     if (this.geometry.includes(attr) || attr === 'stroke-width') {

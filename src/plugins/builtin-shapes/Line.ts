@@ -1,4 +1,4 @@
-import { Shape } from './Shape.ts';
+import { Shape } from '../../public.ts';
 export class Line extends Shape {
   readonly tag = 'line';
   protected readonly geometry = ['x1','y1','x2','y2'];

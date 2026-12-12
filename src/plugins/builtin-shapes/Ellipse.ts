@@ -1,4 +1,4 @@
-import { Shape } from './Shape.ts';
+import { Shape } from '../../public.ts';
 export class Ellipse extends Shape {
   readonly tag = 'ellipse';
   protected readonly geometry = ['cx','cy','rx','ry'];

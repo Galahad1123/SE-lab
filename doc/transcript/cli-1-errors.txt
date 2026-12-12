@@ -1,0 +1,44 @@
+# All baseline command families, failure recovery and history.
+tree
+undo
+save
+create g early
+missing
+init 1 2 3
+init
+create g outer
+create g inner in outer
+create rect a 1 2 3 4 red in inner
+create circle c 5 6 7
+create ellipse e 1 2 3 4
+create line l 0 1 2 3 black
+create text t 1 2 "A & B"
+scale inner 2
+move inner 3 4
+set a stroke-width 2
+front a
+back a
+addto inner c
+group collected c a
+addto outer collected
+ungroup collected
+show a
+tree
+undo
+redo
+set a unknown 1
+set a width -1
+move a NaN 1
+scale a 0
+create box unsupported
+create rect a 0 0 1 1
+group bad a outer
+addto outer outer
+ungroup outer
+read absent.svg
+undo
+redo
+canvas
+canvas 200 300
+undo
+tree

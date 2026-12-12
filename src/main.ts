@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
-import { Cli } from './cli/Cli.ts';
-const cli=new Cli();
+import { createDefaultCli } from './host/createApp.ts';
+const cli=createDefaultCli();
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
 console.log("svg-editor 0.1 — type 'help' for commands");
 if (process.stdin.isTTY) input.setPrompt('svg> ');

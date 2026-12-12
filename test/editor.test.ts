@@ -3,12 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync,readFileSync,rmSync,writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Cli } from '../src/cli/Cli.ts';
-import { SvgCodec } from '../src/infrastructure/SvgCodec.ts';
+import { createDefaultCli, createDefaultCodec } from '../src/host/createApp.ts';
 import { Tokenizer } from '../src/cli/Tokenizer.ts';
 
 class Session {
-  readonly cli=new Cli();
+  readonly cli=createDefaultCli();
   run(line: string): string { const output=this.cli.execute(line); assert.ok(!output.startsWith('error:'),`${line}: ${output}`); return output; }
   constructor() { this.run('init'); }
 }
@@ -53,7 +52,7 @@ test('new edit clears redo; displays and failed IO preserve history; successful 
   s.run('create g c'); s.run('undo'); assert.equal(s.run('tree'),'svg (200x300)\n└── g#b');
 });
 test('SVG round trip, unicode, escaping, missing IDs reserve future IDs, data-kind degrades',()=>{
-  const codec=new SvgCodec();
+  const codec=createDefaultCodec();
   const xml='<svg width="400" height="300"><rect/><rect id="rect1"/><g data-kind="box"><text x="1" y="2">中文 &amp; &lt; &#x1F600;</text></g></svg>';
   const result=codec.decode(xml);
   assert.deepEqual(result.warnings,['warning: assigned id rect2 to unnamed <rect>','warning: assigned id g1 to unnamed <g>','warning: assigned id text1 to unnamed <text>']);
@@ -74,7 +73,7 @@ test('real files: save/read barrier, failed import leaves current document and h
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 test('no-document errors and invalid syntax are one line and recoverable',()=>{
-  const c=new Cli();
+  const c=createDefaultCli();
   for (const name of ['tree','undo','save','create g a']) assert.equal(c.execute(name),"error: no document. use 'init' or 'read' first");
   assert.match(c.execute('help'),/addto/); assert.match(c.execute('init 1 2 3'),/^error:/);
   c.execute('init'); assert.match(c.execute('create text x 1 2 "oops'),/^error: unterminated double quote$/);

@@ -6,6 +6,7 @@ export class Editor {
   private future: Command[]=[];
   private blocked=true;
   private file?: string;
+  get hasDocument(): boolean { return this.current !== undefined; }
   get document(): SvgDocument { if (!this.current) throw new Error("no document. use 'init' or 'read' first"); return this.current; }
   get path(): string | undefined { return this.file; }
   load(document: SvgDocument, path?: string): void { this.current=document; this.file=path; this.barrier(); }

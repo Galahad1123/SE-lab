@@ -1,0 +1,19 @@
+{
+  "name": "@svgframe/test-contract-probe",
+  "type": "module",
+  "main": "./index.ts",
+  "contributes": {
+    "shapes": [
+      "probe-panel"
+    ],
+    "commands": [
+      "probe-ping"
+    ],
+    "decorators": [
+      "probe-label"
+    ],
+    "attributes": [
+      "probe-pair-fill"
+    ]
+  }
+}

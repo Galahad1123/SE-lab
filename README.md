@@ -1,55 +1,51 @@
-# SVG 编辑器 · Lab1 Phase 1
+# SVG 编辑器 — Lab1 Phase 2 CLI 内核
 
-TypeScript 面向对象 CLI，支持六种 SVG 图形、嵌套容器、撤销重做及 SVG 保存读回。
+沿用 Phase 1 的同一个仓库，在保留原命令行为与输出的基础上，将 CLI 改为插件框架。当前完成组内第 1 项：CLI 内核、四个扩展点、内置命令和六种图形插件化、CLI 文档与验证。
 
-## 本地环境搭建（Windows / PowerShell）
+**当前不是全组 Phase 2 最终交付**：stats、dir、box、modified-star、配置加载器与 A/B 装配对比、度量脚本、VSCode 扩展、dsh 插件由其他负责人继续集成。保留 `final` 标签；全组验收后再打 `p2`。
 
-项目使用独立安装的 Node.js 和工程目录内的依赖即可运行，不需要安装 Codex，也不依赖它的缓存目录。以下按 Node.js 24.x 说明；开发验证版本为 24.22.1。Node.js 直接运行本项目的 TypeScript 源码，不需要全局安装 TypeScript。
+本阶段交接标签为 `p2-cli-core`（2026-12-12），标记上述 CLI 内核与扩展框架的完成版本。已通过 TypeScript 检查、23 项自动测试及 3 组 Phase 1 逐字节兼容性验证。
 
-### 1. 安装 Node.js 与 npm
+## 环境与启动
 
-打开 [Node.js 官方下载页](https://nodejs.org/en/download)，选择 Node.js 24.x、Windows 及符合机器架构的 Installer（通常为 x64 的 `.msi`）。安装时保留 npm 和添加 PATH 的选项。安装完成后关闭原 PowerShell，再打开一个新窗口。
+需要独立安装的 Node.js 24+、npm 和 Git。无需安装 Codex，也不要从 Codex 缓存复制依赖。
 
-检查安装：
-
-```powershell
-node --version
-npm.cmd --version
-Get-Command node | Select-Object -ExpandProperty Source
-```
-
-第一条应输出 `v24.x.x`，第二条应输出 npm 版本。第三条应指向自己安装的 Node.js，例如 `C:\Program Files\nodejs\node.exe`。如果仍指向 Codex 缓存，关闭曾临时修改 PATH 的窗口，检查系统 PATH 中独立安装的 Node.js 是否优先。
-
-这里使用 `npm.cmd`，避免 PowerShell 的脚本执行策略拦截 `npm.ps1`，无需为此修改系统执行策略。在其他终端中可使用 `npm`。
-
-### 2. 获取项目并安装依赖
-
-已有项目时，直接进入现有目录：
+在 PowerShell 中：
 
 ```powershell
 cd C:\Users\32775\Desktop\SE
+node --version
+npm.cmd --version
 npm.cmd install
-```
-
-新机器可先安装 [Git](https://git-scm.com/downloads)，然后在自己选择的目录克隆：
-
-```powershell
-git clone https://github.com/Galahad1123/SE-lab.git
-cd SE-lab
-npm.cmd install
-```
-
-`npm.cmd install` 按 `package.json` 安装 SAX、项目本地 TypeScript 和类型声明到 `node_modules/`，需要连接 npm registry。该目录不提交 Git，也不要从 Codex 缓存复制依赖。
-
-若已安装 pnpm，也可使用 `pnpm install --frozen-lockfile`，利用仓库的 `pnpm-lock.yaml` 固定依赖版本，然后运行 `pnpm cli`、`pnpm test` 和 `pnpm check`。同一工作目录选用一种包管理器。
-
-### 3. 启动与检查
-
-```powershell
 npm.cmd run cli
 ```
 
-看到 `svg>` 即启动成功。试运行：
+新环境可先 `git clone https://github.com/Galahad1123/SE-lab.git`，再进入仓库目录。已安装 pnpm 时也可 `pnpm install --frozen-lockfile`、`pnpm cli`；同一工作目录选择一种包管理器。PowerShell 的 `npm.cmd` 写法可避开 `npm.ps1` 执行策略限制。
+
+默认入口仍提供 19 条原有命令和 `rect / circle / ellipse / line / text / g`。输入 `help` 查看语法。终端有 `svg>` 提示符；重定向输入时不显示提示符。
+
+## 一次完成验证
+
+```powershell
+npm.cmd run verify
+```
+
+依次执行 TypeScript 检查、全部测试、与 Git `final` 的逐字节兼容性比较。当前应通过 23 组测试，以及 3 份历史会话对照；后续组员新增测试后总数会增加。兼容性脚本直接从 Git 读取 `final`，不切换当前分支，不修改该标签，不需要网络。
+
+分别验证：
+
+```powershell
+npm.cmd run check
+npm.cmd test
+npm.cmd run verify:compat
+npm.cmd run demo:extensions
+```
+
+最后一条用独立的契约示例插件展示四个扩展点：无文档命令、复合图形、行尾标签、多部件属性修改及整体 undo/redo。它不默认装配，也不是组员待开发的业务插件。
+
+## 手动检查
+
+启动 CLI 后输入：
 
 ```text
 init 800 600
@@ -58,57 +54,22 @@ move r1 30 0
 tree
 undo
 tree
-save demo.svg
+redo
+set r1 fill blue
+tree
 ```
 
-第一次 tree 的 x 应为 40，撤销后应为 10。保存后用浏览器打开项目目录下的 `demo.svg`，应看到红色矩形。每次修改需要再次保存并刷新对应页面。`save` 会建立历史屏障，测试撤销应放在保存之前。
+两次 `tree` 中 x 应先为 40，再恢复为 10。保存前完成 undo/redo 检查；第一阶段约定的成功文档操作仍建立历史屏障。保存 SVG 后需要刷新对应文件的预览。
 
-退出 CLI 后，执行质量检查：
+默认尚未加载新业务插件，因此 `stats`、`dir` 报 unknown command，`create box ...` 报 unknown shape type；默认树没有新标签。这是当前交接基线的预期行为。
 
-```powershell
-npm.cmd test
-npm.cmd run check
-```
+## 开发与交接
 
-自动测试应报告 7 组通过；类型检查成功时没有错误输出。安装依赖后也可直接 `node src/main.ts` 启动。
+- [CLI 架构、扩展点清单与 ADR](doc/README.md)
+- [插件与加载器接入指南](doc/PLUGIN_GUIDE.md)
+- [验证步骤与实际结果](doc/VALIDATION.md)
+- [第一阶段架构及原个人检查记录](doc/phase1.md)
 
-### 常见环境问题
+插件只依赖 `src/public.ts` 导出的公开领域抽象和接口。宿主装配在 `src/host/createApp.ts`，统一注册入口为 `app.registry.load(pluginInstance, manifest, options)`。动态加载器由装配负责人在 `src/host/` 实现，不能放进内核。
 
-| 现象 | 处理 |
-|---|---|
-| 无法识别 node | 确认已独立安装 Node.js，重新打开终端，检查 PATH |
-| npm.ps1 因执行策略被阻止 | 使用 `npm.cmd` 执行相同命令 |
-| 无法找到 sax | 在含 package.json 的工程根目录重新执行 `npm.cmd install` |
-| 不能直接运行 .ts 或出现类型语法错误 | 检查 `node --version`，使用本项目验证的 Node.js 24.x |
-| 安装依赖时网络失败 | 检查网络、代理及 npm registry 的访问，再重试安装 |
-| 浏览器图像未变化 | 确认 CLI 已保存，打开的是同一个 SVG 文件，并刷新页面 |
-
-## 使用与演示
-
-在 CLI 中输入 `help` 查看完整语法。交互提示符为 `svg>`，用 Ctrl+C / 输入结束符退出。
-输入重定向时省略提示符，便于回放和比对输出。
-
-PowerShell 演示：
-
-```powershell
-Get-Content -Encoding utf8 examples/flowchart.commands | node src/main.ts
-Start-Process examples/flowchart.svg
-```
-
-运行演示会生成 `examples/flowchart.svg`，可在浏览器打开。
-完整架构方案、过程记录、自查和质量保证见 [doc/README.md](doc/README.md)。
-
-环境安装依据：[Node.js 官方下载页](https://nodejs.org/en/download)、[npm 官方安装说明](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm/)。此前使用 Codex 内置 Node 的绝对路径是特定机器的临时排查方法，不是标准部署步骤。上述独立安装流程已补入文档，但尚未在这台机器上实际安装并重新验收。
-
-## 阶段边界
-
-支持 `rect / circle / ellipse / line / text / g`。`box` 按题目要求报未知图形类型。
-导入支持该六种元素和题目规定的属性；非空 `data-kind` 在 g 上降级为普通组。
-不支持 path、CSS、transform、单位字符串（如 10px）、不同于画布尺寸的 viewBox 等扩展 SVG；会报错并保留原文档，避免静默丢失效果。XML 注释和声明可读。
-移动与缩放直接修改几何坐标；不生成 transform。
-
-## 提交状态
-
-已按模型、命令与 IO、测试与文档分步提交，并在验证通过后创建 `final` 标签。
-远程仓库为 https://github.com/Galahad1123/SE-lab.git 。课程截止时间未提供，无法确认是否满足时间要求。
-本地提交使用 `Lab Developer <lab@local>` 标记，不冒用个人身份。
+当前没有 `--config` 加载功能，不能将默认启动当作配置装配验收。完整的 A/B 对比、Git 历史度量和 `p2` 收尾清单见开发文档。
