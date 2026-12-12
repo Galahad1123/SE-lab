@@ -4,12 +4,15 @@ import StatsPlugin from './plugins/plugin-stats/index.ts';
 import statsManifest from './plugins/plugin-stats/package.json' with { type: 'json' };
 import DirPlugin from './plugins/plugin-dir/index.ts';
 import dirManifest from './plugins/plugin-dir/package.json' with { type: 'json' };
+import BoxPlugin from './plugins/plugin-box/index.ts';
+import boxManifest from './plugins/plugin-box/package.json' with { type: 'json' };
 
 const { cli, registry } = createApp();
 if (process.argv.includes('--plugins')) {
   for (const [plugin, manifest] of [
     [new StatsPlugin(), statsManifest],
     [new DirPlugin(), dirManifest],
+    [new BoxPlugin(), boxManifest],
   ] as const) {
     const result = registry.load(plugin, manifest);
     if (!result.ok) console.log(result.error);
