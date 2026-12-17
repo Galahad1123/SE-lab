@@ -2,7 +2,14 @@
 
 用命令编辑 SVG、按 id 查找元素、组合图形，并通过插件扩展图形、命令、属性行为和树标签。默认启动保留 Phase 1 的六种图形与 19 条命令。
 
-[架构与扩展点清单](doc/README.md) · [插件开发指南](doc/PLUGIN_GUIDE.md) · [验收步骤](doc/VALIDATION.md) · [CLI 度量](docs/metrics/freeze.md)
+## 文档导航
+
+按 Phase 2 任务书第 7 节第 3、4 项的要求，架构文档放在 `doc/`，度量报告和生成脚本放在 `docs/metrics/`。
+
+| 交付路径 | 阅读入口 |
+|---|---|
+| `doc/README.md` | [架构与扩展点清单](doc/README.md) · [插件开发指南](doc/PLUGIN_GUIDE.md) · [验收步骤](doc/VALIDATION.md) |
+| `docs/metrics/` | [冻结报告](docs/metrics/freeze.md) · [度量口径与复算步骤](docs/metrics/README.md) · [生成脚本](docs/metrics/report.ts) |
 
 ## 启动
 

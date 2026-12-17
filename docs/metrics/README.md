@@ -1,5 +1,7 @@
 # CLI 历史度量
 
+[文档导航](../../README.md#文档导航) · [架构与扩展点](../../doc/README.md) · [插件开发](../../doc/PLUGIN_GUIDE.md) · [验收步骤](../../doc/VALIDATION.md) · [冻结报告](freeze.md)
+
 [框架交接报告](p2-cli-core.md) 从 Git 标签 `final` 和 `p2-cli-core` 回算。它记录框架已具备四个扩展点的阶段。对照同一份报告中的 `Cli.ts`、`Runtime.ts`、`Registry.ts` 和 `builtin-commands/index.ts` 可见，命令的参数规则和执行逻辑已从 CLI 移出，运行时和注册表承担了扩展调用与事务校验。总量增长既包含新增功能，也包含拆分后新增的函数和回调。
 
 ## 冻结、合并和发布

@@ -1,5 +1,7 @@
 # CLI 验收步骤
 
+[文档导航](../README.md#文档导航) · [架构与扩展点](README.md) · [插件开发](PLUGIN_GUIDE.md) · [源码度量](../docs/metrics/README.md)
+
 使用 Node.js 24+ 和含 `final`、`p2-cli-core` 标签的完整 Git 克隆。以下命令从仓库根目录执行。首次安装依赖可用 `pnpm install --frozen-lockfile`。
 
 ## 常规验收

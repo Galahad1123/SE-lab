@@ -1,6 +1,6 @@
 # Phase 2 · SVG 编辑器的插件式重构
 
-[启动与示例](../README.md) · [插件开发](PLUGIN_GUIDE.md) · [验收步骤](VALIDATION.md) · [源码度量](../docs/metrics/freeze.md) · [Phase 1 设计](phase1.md)
+[文档导航](../README.md#文档导航) · [插件开发](PLUGIN_GUIDE.md) · [验收步骤](VALIDATION.md) · [源码度量](../docs/metrics/README.md) · [Phase 1 设计](phase1.md)
 
 一次 `set n1 label "处理数据"` 说明了重构的边界。命令根据 id 找到目标，属性处理器决定改哪个部件，编辑器负责把整次操作作为一条历史提交。标签插件从编辑事件得知哪些行变化。执行 `undo` 时，文档和标签都回到编辑前的状态。这些步骤共用同一个注册表。
 
