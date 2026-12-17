@@ -7,6 +7,9 @@ test('从项目根目录按参数输出 Markdown，错误参数不产生误导�
   const run = (...args: string[]) => spawnSync(process.execPath, [
     fileURLToPath(new URL('./report.ts', import.meta.url)), ...args,
   ], { encoding: 'utf8' });
+  const missing = run('p2-cli-core', '--check');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /p2-cli-core.*freeze\.md/);
   const result = run('HEAD');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^# CLI 度量 · final → HEAD/);

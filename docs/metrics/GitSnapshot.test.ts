@@ -31,3 +31,19 @@ test('按 Git 两个标签比较，迁移文件分列，三组总和与增量一
 test('缺失的 Git 引用不能静默回退到工作区', () => {
   assert.throws(() => new GitSnapshot('refs/tags/not-a-real-tag-for-this-test'), /Git/);
 });
+
+test('冻结报告按源码和数字核对，合并后无需保留原提交对象', () => {
+  const base = new GitSnapshot('final');
+  const core = new GitSnapshot('p2-cli-core');
+  const frozen = core.freeze(base);
+  assert.ok(frozen.startsWith(`# CLI 度量 · final → 冻结提交 \`${core.commit}\``));
+  assert.match(frozen, /运行源码 SHA-256 `[0-9a-f]{64}`/);
+  assert.doesNotMatch(frozen, /→ (HEAD|p2)\b/);
+  core.check(base, frozen);
+  // 模拟压缩合并后，同一份源码来自一个在目标仓库不可解析的旧提交。
+  core.check(base, frozen.replace(core.commit, '0'.repeat(40)));
+  assert.throws(() => core.check(base, frozen.replace(/运行源码 SHA-256 `[0-9a-f]{64}/, '运行源码 SHA-256 `' + '0'.repeat(64))), /源码/);
+  assert.throws(() => core.check(base, frozen.replace(/\| 合计 \| \d+/, '| 合计 | 99999')), /度量/);
+  assert.throws(() => core.check(base, frozen.replace(base.commit, '0'.repeat(40))), /度量/);
+  assert.throws(() => core.check(base, core.compare(base)), /冻结/);
+});

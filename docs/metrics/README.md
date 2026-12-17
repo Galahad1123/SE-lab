@@ -2,26 +2,30 @@
 
 [框架交接报告](p2-cli-core.md) 从 Git 标签 `final` 和 `p2-cli-core` 回算。它记录框架已具备四个扩展点的阶段。对照同一份报告中的 `Cli.ts`、`Runtime.ts`、`Registry.ts` 和 `builtin-commands/index.ts` 可见，命令的参数规则和执行逻辑已从 CLI 移出，运行时和注册表承担了扩展调用与事务校验。总量增长既包含新增功能，也包含拆分后新增的函数和回调。
 
-## 复现
+## 冻结、合并和发布
 
-在仓库根目录使用 Node.js 24+、Git 和项目已安装的 TypeScript。需要本地存在所选提交及其历史标签。脚本只读 Git 对象，无须切换分支或联网。
+在仓库根目录用 Node.js 24+、Git 和项目锁定的 TypeScript 运行。所有输入均来自 Git 对象，不包含暂存或未提交的修改。脚本不切换分支、不联网、不创建或移动标签。
+
+| 时机 | 命令 | 结果 |
+|---|---|---|
+| 开发中 | `node docs/metrics/report.ts HEAD` | 在终端查看 `final` 到当前提交的差值。 |
+| 运行代码提交后 | `node docs/metrics/report.ts HEAD --write` | 生成或覆盖 `docs/metrics/freeze.md`，标题记录源码冻结时的完整提交哈希。可用该提交的 7 至 40 位小写哈希代替 `HEAD`。 |
+| 把冻结报告提交后，以及合入主分支后 | `node docs/metrics/report.ts HEAD --check` | 从待验提交中读取 `freeze.md`，重新计算并核对源码和度量表。若运行代码又变动，重新生成并提交报告。 |
+| 发布负责人打好 `p2` 标签后 | `node docs/metrics/report.ts p2 --check` | 核对标签内的冻结报告，输出 `final` → `p2` 的正式差值和两个实际提交哈希。 |
+
+`--check` 只读待验提交中的报告，工作区里新生成的副本不会影响结果。它用 SHA-256 对纳入统计的 `git ls-tree -r -z` 条目按顺序计算指纹。条目含文件模式、对象类型、blob 哈希和路径，即使改了一处逻辑但行数和 CC 没变，也能识别源码变化。核对时只忽略标题中的冻结提交号，基线哈希、源码指纹、三类汇总、逐文件数据和职责均须一致。普通合并和压缩合并都可以验证，无需再解析旧分支上的冻结提交。
+
+若只需要导出发布报告，可运行 `node docs/metrics/report.ts p2 --write` 在本地生成 `p2.md`。省略目标时默认解析 `refs/tags/p2`。标签缺失时命令明确失败，不回退到 `HEAD`。旧文件名 `HEAD.md` 曾指向 `12fa378` 的阶段快照，不随分支前进，发布核对只使用 `freeze.md`。
+
+## 复现与测试
 
 ```sh
-node docs/metrics/report.ts p2-cli-core --write
-node docs/metrics/report.ts HEAD
+node docs/metrics/report.ts p2-cli-core
 node --test docs/metrics/*.test.ts
 npx --no-install tsc -p docs/metrics
 ```
 
-默认向标准输出写 Markdown。加 `--write` 会以 UTF-8 写入本目录的 `<目标>.md`，覆盖同名报告。目标可以是 `p2-cli-core`、`HEAD`、`p2` 或 7 至 40 位小写提交哈希。使用 `HEAD` 时仅统计已提交的代码，复核旧报告时使用其中的完整目标哈希。
-
-发布前可在最后一次 CLI 代码提交后运行 `node docs/metrics/report.ts HEAD --write` 保存收尾快照。发布后运行以下命令做最终验收。它默认比较 `final` 与 `p2`，缺少标签会明确失败，不会改用当前分支或自行创建标签。
-
-```sh
-node docs/metrics/report.ts p2 --write
-```
-
-若代码冻结后的改动只涉及文档，收尾快照和发布报告的统计表应相同。可用 `git diff <快照对应的提交哈希> p2 -- src` 核对运行代码是否改变。
+常规测试使用 `final` 与 `p2-cli-core` 两个历史标签，在内存中构造冻结报告，无需预先生成 `freeze.md` 或创建 `p2`。用 `--write` 重新生成交接报告时，目标写为 `p2-cli-core`。
 
 ## 范围与算法
 
@@ -45,6 +49,4 @@ node docs/metrics/report.ts p2 --write
 
 按分组过滤、行数与分支识别、Git 快照和命令行输出分别建立失败断言，再实现并运行。复查时发现可选链节点可能是非空断言，改为仅统计实际含有 `?.` 的节点。另用 `git grep -c '^' final -- 'src/*.ts'` 和同样的 `p2-cli-core` 命令独立核对两次行数总和。这两个历史版本的 `src/` 中均无测试文件，后续版本需要按上表过滤。
 
-## C 分支集成快照
-
-[当前集成报告](HEAD.md) 的目标固定为 `12fa378`。与框架交接版相比，内核的行数和复杂度均保持不变。新增的运行代码集中在组合根、宿主加载器和四个可选插件；[装配与清单 ADR](../../src/host/README.md) 说明加载时机，[回放记录与命令](../../src/host/verify/README.md) 给出兼容性检查办法。此处的 HEAD 指生成报告时的提交，团队发布后应另用 p2 生成正式报告。
+在处理合并提交时，单纯比较提交号会把文档改动也视为源码变化。新增用例先复现了缺少冻结能力和不识别 `--check` 的问题，随后验证指纹、基线或数字改变都会失败。另用仅相差报告和说明的两个实际提交 `12fa378`、`9a16e36` 交叉校验，源码核对通过。运行行为需独立检查，见[装配与清单 ADR](../../src/host/README.md) 和[双装配回放](../../src/host/verify/README.md)。

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { SourceMetrics, type Counts, type Group } from './SourceMetrics.ts';
 
 const duties: Record<string, string> = {
@@ -11,6 +12,8 @@ const duties: Record<string, string> = {
   TreeFormatter: '格式化 tree 和 show',
   Shape: '封装图形属性和通用几何操作',
   ShapeFactory: '从图形类型构造实例，第二阶段委托给提供者',
+  Root: '作为画布根容器持有顶层图形',
+  EditFeedback: '定义编辑及撤销反馈接口',
   SvgDocument: '维护画布、图形树、定位与结构约束',
   Container: '实现子树操作和递归变换',
   Circle: '圆形及其几何属性',
@@ -34,7 +37,24 @@ const duties: Record<string, string> = {
   'plugin-box': '注册复合图形、属性处理器和树标签',
   Box: '封装框体和标题，检查子部件约束',
   'plugin-dir': '注册目录查看命令',
-  Directory: '适配 Node 目录读取接口',
+  Directory: '声明工作目录和目录项访问协议',
+  NodeDirectory: '适配 Node 目录读取接口',
+  BuiltinCommand: '封装内置命令的语法和执行入口',
+  BuiltinCommands: '注册内置命令及其帮助语法',
+  BuiltinShapeProvider: '按参数规则创建并读回内置图形',
+  BuiltinShapes: '注册六种内置图形提供者',
+  BoxProvider: '创建并读回复合图形',
+  BoxAttributes: '将 fill 和 label 转交给对应子部件',
+  BoxTypeLabel: '给框体树行追加类型标签',
+  BoxPlugin: '注册框体、属性处理器和标签',
+  BoxRect: '实现框体模板的矩形部件',
+  BoxText: '实现框体模板的标题部件',
+  DirCommand: '校验、排序并显示目录条目',
+  DirPlugin: '装配目录适配器并注册 dir',
+  ModifiedStar: '按保存基线计算并传播树节点变化',
+  ModifiedStarPlugin: '注册未保存变化标签',
+  StatsCommand: '按出现顺序统计叶子与容器',
+  StatsPlugin: '注册 stats 命令',
   'plugin-modified-star': '比较保存基线，标记变化及其祖先',
   'plugin-stats': '按出现顺序统计叶子与容器',
 };
@@ -43,6 +63,7 @@ interface Entry extends Counts { group: Group; duty: string }
 
 export class GitSnapshot {
   private readonly files = new Map<string, Entry>();
+  private readonly fingerprint: string;
   readonly commit: string;
   readonly revision: string;
 
@@ -55,16 +76,22 @@ export class GitSnapshot {
       throw new Error('无法解析 Git 提交或标签 ' + revision + '，请检查仓库和标签。');
     }
     // 固定到完整哈希，避免在统计期间分支前移或工作区被修改而混入其他版本。
-    const paths = this.git('ls-tree', '-r', '-z', '--name-only', this.commit, '--', 'src').split('\0');
-    if (!paths.includes('src/main.ts')) throw new Error('目标提交缺少 CLI 入口 src/main.ts');
-    for (const path of paths) {
+    const hash = createHash('sha256');
+    for (const entry of this.git('ls-tree', '-r', '-z', this.commit, '--', 'src').split('\0')) {
+      const path = entry.slice(entry.indexOf('\t') + 1);
       const group = SourceMetrics.classify(path);
       if (!group) continue;
+      // Git 树条目含文件模式、对象类型、blob 哈希和路径。排除提交信息及非运行文件。
+      hash.update(entry).update('\0');
       const name = path.split('/').at(-1)!.split('.')[0];
       const key = name === 'index' ? path.split('/').at(-2)! : name;
-      const duty = duties[key] ?? group + '模块 ' + key;
-      this.files.set(path, { group, duty, ...SourceMetrics.measure(path, this.git('show', this.commit + ':' + path)) });
+      const source = this.git('show', this.commit + ':' + path);
+      const duty = name === 'index' && !source.includes('class ')
+        ? '导出 ' + key + ' 插件' : duties[key] ?? group + '模块 ' + key;
+      this.files.set(path, { group, duty, ...SourceMetrics.measure(path, source) });
     }
+    if (!this.files.has('src/main.ts')) throw new Error('目标提交缺少 CLI 入口 src/main.ts');
+    this.fingerprint = hash.digest('hex');
   }
 
   private git(...args: string[]): string {
@@ -82,6 +109,32 @@ export class GitSnapshot {
   }
 
   compare(base: GitSnapshot): string {
+    return this.render(base, this.revision, `- 目标 \`${this.revision}\` 对应 \`${this.commit}\``);
+  }
+
+  freeze(base: GitSnapshot): string {
+    return this.render(base, `冻结提交 \`${this.commit}\``, `- 运行源码 SHA-256 \`${this.fingerprint}\``);
+  }
+
+  private frozenReport(): string {
+    try {
+      return this.git('show', this.commit + ':docs/metrics/freeze.md');
+    } catch {
+      throw new Error(this.revision + ' 缺少已提交的 docs/metrics/freeze.md');
+    }
+  }
+
+  check(base: GitSnapshot, report = this.frozenReport()): void {
+    // 合并可能改变提交哈希，只忽略首行中的旧提交号。基线、源码指纹和全部表格须一致。
+    const heading = /^# CLI 度量 · final → 冻结提交 `[0-9a-f]{40}`\n/;
+    if (!heading.test(report)) throw new Error('冻结报告缺少完整提交号');
+    if (!report.includes(this.fingerprint)) throw new Error('运行源码与冻结报告不一致');
+    if (report.replace(heading, '') !== this.freeze(base).replace(heading, '')) {
+      throw new Error('基线或度量表与冻结报告不一致');
+    }
+  }
+
+  private render(base: GitSnapshot, title: string, target: string): string {
     const summary = (['内核', '装配处', '插件', '合计'] as const).map(group => {
       const a = base.total(group), b = this.total(group);
       return `| ${group} | ${a.lines} | ${b.lines} | ${b.lines - a.lines} | ${a.complexity} | ${b.complexity} | ${b.complexity - a.complexity} |`;
@@ -93,9 +146,9 @@ export class GitSnapshot {
       return `| \`${path}\` | ${group} | ${duty} | ${a?.lines ?? '—'} | ${b?.lines ?? '—'} | ${a?.complexity ?? '—'} | ${b?.complexity ?? '—'} |`;
     });
     return [
-      `# CLI 度量 · ${base.revision} → ${this.revision}`, '',
+      `# CLI 度量 · ${base.revision} → ${title}`, '',
       `- 基线 \`${base.revision}\` 对应 \`${base.commit}\``,
-      `- 目标 \`${this.revision}\` 对应 \`${this.commit}\``,
+      target,
       '- 由 [report.ts](report.ts) 生成。[统计口径和复现步骤](README.md) 说明范围与限制。', '',
       '| 类别 | 基线行数 | 目标行数 | 增量 | 基线 CC | 目标 CC | 增量 |',
       '|---|---:|---:|---:|---:|---:|---:|', ...summary, '',
