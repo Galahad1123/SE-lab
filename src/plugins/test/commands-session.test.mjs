@@ -15,5 +15,7 @@ test('CLI lists a fixed directory before and after editing', t => {
   const input = readFileSync(new URL('commands.txt', import.meta.url));
   const cli = spawnSync(process.execPath, [entry, '--plugins'], { cwd, input });
   assert.equal(cli.status, 0, cli.stderr.toString());
-  assert.deepEqual(cli.stdout, readFileSync(new URL('commands.expected', import.meta.url)));
+  // 只还原旧 Windows 检出中的样本行尾，CLI 的原始字节不做转换。
+  const expected = readFileSync(new URL('commands.expected', import.meta.url), 'utf8');
+  assert.deepEqual(cli.stdout, Buffer.from(expected.replaceAll('\r\n', '\n')));
 });

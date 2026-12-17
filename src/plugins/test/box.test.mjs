@@ -22,7 +22,7 @@ test('§6.1 B session, stats, SVG round-trip and optional fallback', t => {
   process.chdir(cwd);
   const { run, registry, codec, runtime } = setup();
   const input = readFileSync(new URL('box.txt', import.meta.url), 'utf8').trimEnd();
-  const expected = readFileSync(new URL('box.expected', import.meta.url), 'utf8').split('\n').slice(1);
+  const expected = readFileSync(new URL('box.expected', import.meta.url), 'utf8').replaceAll('\r\n', '\n').split('\n').slice(1);
   assert.deepEqual((input.split('\n').map(run).join('\n') + '\n').split('\n'), expected);
   assert.ok(registry.load(new StatsPlugin(), stats).ok);
   assert.equal(run('stats'), 'rect: 2  text: 2  line: 1  (total 5, containers 3)');
