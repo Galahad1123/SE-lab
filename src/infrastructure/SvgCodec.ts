@@ -22,7 +22,8 @@ export class SvgCodec {
     scan.ondoctype=()=>{ throw new Error('DOCTYPE is not supported'); };
     scan.onopentag=node=>{ const id=node.attributes.id; if (typeof id==='string') { if (reserved.has(id)) throw new Error(`id already exists: ${id}`); reserved.add(id); } };
     scan.write(xml).close();
-    const parser=sax.parser(true), stack: PendingElement[]=[];
+    const parser = sax.parser(true);
+    const stack: { element: PendingElement; shape?: Shape }[] = [];
     let document: SvgDocument | undefined, rootOpen=false, rootClosed=false;
     const warnings: string[]=[];
     parser.onopentag=node=>{
@@ -36,16 +37,33 @@ export class SvgCodec {
       }
       let id=String(node.attributes.id ?? '');
       if (!id) { let i=1; while (reserved.has(`${node.name}${i}`)) i++; id=`${node.name}${i}`; reserved.add(id); warnings.push(`warning: assigned id ${id} to unnamed <${node.name}>`); }
-      stack.push({tag:node.name,id,attributes:Object.fromEntries(Object.entries(node.attributes).map(([k,v])=>[k,String(v)])),text:'',children:[]});
+      const element: PendingElement = {
+        tag: node.name, id,
+        attributes: Object.fromEntries(Object.entries(node.attributes).map(([k, v]) => [k, String(v)])),
+        text: '', children: [],
+      };
+      // 沿用 Phase 1 顺序，先检查本节点的类型和属性，再判断父级能否接纳它。
+      const shape = this.factory.readOnOpen(element);
+      const parent = stack.at(-1)?.shape;
+      if (parent && !(parent instanceof Container)) throw new Error('leaf shape cannot contain elements');
+      stack.push({ element, shape });
     };
-    parser.ontext=value=>{ const element=stack.at(-1); if (element) element.text+=value; else if (value.trim()) throw new Error('unexpected text'); };
-    parser.oncdata=parser.ontext;
-    parser.onclosetag=()=>{
-      const element=stack.pop();
-      if (element) {
-        const shape=this.factory.read(element), parent=stack.at(-1);
-        if (parent) parent.children.push(shape); else document!.add(shape);
-      } else { rootOpen=false; rootClosed=true; }
+    parser.ontext = value => {
+      const current = stack.at(-1);
+      if (current?.shape) current.shape.appendText(value);
+      else if (current) current.element.text += value;
+      else if (value.trim()) throw new Error('unexpected text');
+    };
+    parser.oncdata = parser.ontext;
+    parser.onclosetag = () => {
+      const current = stack.pop();
+      if (!current) { rootOpen = false; rootClosed = true; return; }
+      // 依赖完整子树的提供器到此才执行 read，每个元素只实例化一次。
+      const shape = current.shape ?? this.factory.read(current.element);
+      const parent = stack.at(-1);
+      if (!parent) document!.add(shape);
+      else if (parent.shape instanceof Container) parent.shape.insert(shape);
+      else parent.element.children.push(shape);
     };
     parser.write(xml).close();
     if (!document || !rootClosed) throw new Error('expected svg root');

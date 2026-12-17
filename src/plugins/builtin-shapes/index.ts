@@ -7,6 +7,7 @@ import { Line } from './Line.ts';
 import { Text } from './Text.ts';
 import { Group } from './Group.ts';
 export class BuiltinShapeProvider implements ShapeProvider {
+  readonly readOnOpen = true;
   readonly name: string;
   readonly svgTag: string;
   private readonly ctor: new(id: string) => Shape;

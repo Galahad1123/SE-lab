@@ -1,7 +1,7 @@
 import type { Shape } from '../domain/Shape.ts';
 import type { SvgDocument } from '../domain/SvgDocument.ts';
 
-/** Complete SVG element: providers receive already restored children. */
+/** 默认在闭标签时提供完整元素，子图形已全部还原。 */
 export interface SvgElement {
   readonly tag: string;
   readonly id: string;
@@ -14,6 +14,12 @@ export interface ShapeProvider {
   readonly svgTag: string;
   /** data-kind discriminator; a provider without it is the fallback. */
   readonly svgKind?: string;
+  /**
+   * 设为 true 时，编解码器在开标签调用一次 read，传入空文本和空子列表。
+   * 返回的图形必须能通过初始校验。后续由编解码器按顺序调用 appendText，
+   * 通过 Container.insert 挂接已完成的子节点。需要完整子树的提供器应省略此项。
+   */
+  readonly readOnOpen?: boolean;
   create(id: string, values: readonly string[]): Shape;
   read(element: SvgElement): Shape;
 }
