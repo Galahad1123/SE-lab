@@ -1,32 +1,6 @@
-import { Container, Shape } from '../../public.ts';
-
-// ShapeProvider.create has no factory argument. These parts only need the public Shape contract.
-class BoxRect extends Shape {
-  readonly tag = 'rect';
-  protected readonly geometry = ['x', 'y', 'width', 'height'];
-  protected readonly xKeys = ['x'];
-  protected readonly yKeys = ['y'];
-  clone(): BoxRect { return this.copyTo(new BoxRect(this.id)); }
-}
-
-class BoxText extends Shape {
-  readonly tag = 'text';
-  protected readonly geometry = ['x', 'y'];
-  protected readonly xKeys = ['x'];
-  protected readonly yKeys = ['y'];
-  private content = '';
-  override get text(): string { return this.content; }
-  override set(attr: string, value: string): void {
-    if (attr === 'text') this.content = value;
-    else super.set(attr, value);
-  }
-  override details(): string { return `${super.details()}\n  text=${JSON.stringify(this.text)}`; }
-  clone(): BoxText {
-    const copy = this.copyTo(new BoxText(this.id));
-    copy.content = this.content;
-    return copy;
-  }
-}
+import { Container, type Shape } from '../../public.ts';
+import { BoxRect } from './BoxRect.ts';
+import { BoxText } from './BoxText.ts';
 
 export class Box extends Container {
   readonly tag = 'g';
@@ -38,6 +12,7 @@ export class Box extends Container {
   static create(id: string, values: readonly string[]): Box {
     if (values.length !== 5) throw new Error('invalid parameters for box');
     const [x, y, width, height, title] = values;
+    // 创建接口不传入工厂，子部件只依赖公开的 Shape 契约。
     const rect = new BoxRect(id + '-rect');
     rect.set('x', x);
     rect.set('y', y);
