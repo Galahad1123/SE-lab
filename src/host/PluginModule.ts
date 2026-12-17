@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from 'node:fs';
-import { createRequire, findPackageJSON } from 'node:module';
+import { createRequire, findPackageJSON, registerHooks } from 'node:module';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { moduleResolve } from 'import-meta-resolve';
@@ -19,6 +19,25 @@ export class PluginModule {
     return file;
   }
 
+  private static importConditions(): Set<string> {
+    // 向 Node 查询本次启动的 ESM 条件，涵盖 module-sync、--conditions 等选项。
+    // 只在同步解析内置模块的这一步临时挂钩，实际导入插件前就解除。
+    const conditions = new Set<string>();
+    const hook = registerHooks({
+      resolve(specifier, context, next) {
+        if (specifier !== 'node:module' || context.parentURL !== import.meta.url) return next(specifier, context);
+        for (const condition of context.conditions) conditions.add(condition);
+        return { url: specifier, shortCircuit: true };
+      },
+    });
+    try {
+      import.meta.resolve('node:module');
+      return conditions;
+    } finally {
+      hook.deregister();
+    }
+  }
+
   static resolve(base: string, specifier: string): PluginModule | undefined {
     try {
       if (isAbsolute(specifier) || specifier.startsWith('.')) {
@@ -35,7 +54,7 @@ export class PluginModule {
 
       // 入口按 ESM import 条件解析，清单按原包名定位，允许 exports 隐藏 package.json。
       const parent = pathToFileURL(base);
-      const url = moduleResolve(specifier, parent);
+      const url = moduleResolve(specifier, parent, this.importConditions());
       if (url.protocol !== 'file:') throw new Error('expected a plugin package');
       return new PluginModule(url, this.requireManifest(findPackageJSON(specifier, parent)));
     } catch (error) {
