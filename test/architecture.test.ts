@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve, relative } from 'node:path';
+import { basename, dirname, join, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -31,4 +31,18 @@ test('core does not import plugin implementations or host; plugins use only SDK 
       } else assert.ok(!targetName.startsWith('plugins/')&&!targetName.startsWith('host/'),name+' imports implementation '+specifier);
     }
   }
+});
+
+test('运行时每个类独占一个同名文件，包入口仅负责导出', () => {
+  const src = join(root, 'src');
+  const issues: string[] = [];
+  for (const file of files(src)) {
+    if (file.endsWith('.test.ts')) continue;
+    const ast = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
+    const classes = ast.statements.filter(ts.isClassDeclaration);
+    if (classes.length > 1 || classes.some(item => item.name?.text + '.ts' !== basename(file))) {
+      issues.push(relative(src, file));
+    }
+  }
+  assert.deepEqual(issues, []);
 });

@@ -1,3 +1,5 @@
+import type { EditFeedback } from './EditFeedback.ts';
+
 export abstract class Shape {
   readonly id: string;
   abstract readonly tag: string;
@@ -10,6 +12,13 @@ export abstract class Shape {
     this.id = id;
   }
   get label(): string { return `${this.tag}#${this.id}`; }
+  creationSummary(): string { return `${this.label} created`; }
+  moveFeedback(dx: number, dy: number): EditFeedback {
+    return { message: `${this.label} moved by (${dx},${dy})` };
+  }
+  attributeFeedback(attr: string, value: string): EditFeedback {
+    return { message: `${this.label} updated: ${attr}=${JSON.stringify(value)}` };
+  }
   get children(): readonly Shape[] { return []; }
   get text(): string { return ''; }
   appendText(value: string): void { if (value.trim()) throw new Error('unexpected text'); }

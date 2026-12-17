@@ -184,3 +184,22 @@ test('本地目录和已安装包均读取包根清单，不将 dist 内的模�
   const output = run({ plugins: [{ module: './local' }, { module: '@demo/pkg' }] }, 'local\ninstalled\n');
   assert.deepEqual(output, [banner, 'local', 'installed']);
 });
+
+test('求值或构造异常无法转成字符串时仍逐行诊断并继续加载', t => {
+  const { plugin, run } = fixture(t);
+  plugin('before', 'first', command('first'));
+  plugin('evaluation', 'bad', 'throw Object.create(null)');
+  plugin('ctor', 'bad', 'export default class { constructor() { throw Object.create(null) } }');
+  plugin('getter', 'bad', 'throw Object.defineProperty(new Error(), "message", { get() { throw Error() } })');
+  plugin('lines', 'bad', 'throw "first\\r\\nsecond\\u2028third"');
+  plugin('after', 'last', command('last'));
+
+  const plugins = ['before', 'evaluation', 'ctor', 'getter', 'lines', 'after'].map(name => ({ module: './' + name }));
+  assert.deepEqual(run({ plugins }, 'first\nlast\ninit\n'), [
+    'error: plugin failed to activate: evaluation (unprintable error)',
+    'error: plugin failed to activate: ctor (unprintable error)',
+    'error: plugin failed to activate: getter (unprintable error)',
+    'error: plugin failed to activate: lines (first second third)',
+    banner, 'first', 'last', 'canvas 800x600 created',
+  ]);
+});

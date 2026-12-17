@@ -1,232 +1,208 @@
-# Phase 2 CLI 内核设计与交接
+# Phase 2 · SVG 编辑器的插件式重构
 
-## 1. 当前范围
+[文档导航](../README.md#文档导航) · [插件开发](PLUGIN_GUIDE.md) · [验收步骤](VALIDATION.md) · [源码度量](../docs/metrics/README.md) · [Phase 1 设计](phase1.md)
 
-本次完成组内第 1 项：CLI 内核、四个扩展点、六种内置图形与 19 条内置命令的插件化、CLI 文档整合和基础验证。
+一次 `set n1 label "处理数据"` 说明了重构的边界。命令根据 id 找到目标，属性处理器决定改哪个部件，编辑器负责把整次操作作为一条历史提交。标签插件从编辑事件得知哪些行变化。执行 `undo` 时，文档和标签都回到编辑前的状态。这些步骤共用同一个注册表。
 
-| 内容 | 状态 / 接续负责人 |
-|---|---|
-| 四个扩展点与公开 SDK | 已完成，`src/public.ts` |
-| 文档、编辑事务、撤销重做、复合图形校验 | 已完成 |
-| 内置图形与命令插件化 | 已完成，默认装配保持 Phase 1 行为 |
-| 同一注册路径、清单校验、重名检测、失败回滚 | 已完成，供两种装配共同调用 |
-| 四扩展点契约示例、回归测试与 final 比较 | 已完成 |
-| stats / dir / box / modified-star | 第 2 项负责人；不在默认装配中 |
-| 配置加载器、完整 A/B 演示与对比、Git 历史度量 | 第 3 项负责人 |
-| VSCode 扩展 | 第 3 项负责人 |
-| dsh 插件 | 第 4 项负责人 |
-| tag p2 | 全组集成验收后创建；本次不将框架提交冒充最终交付 |
+## 1. 从固定分派到注册装配
 
-第一阶段的设计与个人检查记录保存在 [phase1.md](phase1.md)。本文件是当前 CLI 说明；VSCode / dsh 的最终说明由对应负责人补充或链接。
-
-## 2. 模块边界与架构
-
-| 路径 | 职责 | 度量分类建议 |
+| 变化点 | Phase 1 的 final | Phase 2 |
 |---|---|---|
-| src/domain | Shape、Container、SvgDocument、注入注册表的 ShapeFactory | 内核 |
-| src/application | Editor、内部撤销 Command、EditCommand、Runtime | 内核 |
-| src/extensions | 四扩展点契约、PluginContext、原子 Registry | 内核 |
-| src/cli | 分词、分发、通用树格式化；不实例化业务插件 | 内核 |
-| src/infrastructure | 通用 SVG 编解码与文件存储适配 | 内核 |
-| src/public.ts | 插件唯一公开 SDK 入口 | 内核 |
-| src/host、src/main.ts | 插件实例化、启动装配、REPL；后续动态加载器所在位置 | 装配处 |
-| src/plugins/builtin-shapes | 六种具体图形、ShapeProvider 类与包清单 | 插件 |
-| src/plugins/builtin-commands | 19 条内置命令实例、参数规则与 help 文案 | 插件 |
-| test、scripts、doc | 验证、演示、文档；不计入运行代码三类 | 单独列出 |
+| 命令 | Cli 在构造时登记所有闭包 | Cli 按名查注册表，命令实例提供语法、文档前置条件和执行行为 |
+| 图形 | ShapeFactory 存六种类型及构造器 | 工厂通过 ShapeProvider 创建或读回。内置图形和 box 分包注册 |
+| 属性 | set 转交 Shape.set 的类型白名单 | 先选择 AttributeHandler，无命中再用原规则 |
+| 结构树 | TreeFormatter 直接输出每行 | 渲染器接受行尾回调。Runtime 按顺序调用装饰器 |
+| 启动 | 入口创建固定的 CLI 对象 | 宿主组装内置能力，再按代码或配置装入可选包 |
 
-下表只是度量范围约定，不替代第 3 项负责人的 Git 历史度量脚本和 `docs/metrics/` 产物。
+### Phase 1 依赖图
 
-### 重构前（final）
+![Phase 1 模块依赖图](images/phase1-dependencies.svg)
+
+<details>
+<summary>查看 PlantUML 源码</summary>
 
 ```plantuml
 @startuml
+left to right direction
 component "main / readline" as Main
-component "Cli\n内置命令闭包与装配" as CLI
+component "Cli\n内置命令闭包" as CLI
 component "Editor / EditCommand" as Editor
-component "ShapeFactory\n硬编码六种类型" as Factory
-component "六种具体 Shape / Group" as Shapes
-component "SvgCodec / SvgFileStore" as IO
+component "SvgDocument / Shape" as Domain
+component "ShapeFactory\n固定类型表" as Factory
+component "六种具体图形" as Shapes
+component "SvgFileStore / SvgCodec" as IO
 component "TreeFormatter" as Tree
 Main --> CLI
 CLI --> Editor
 CLI --> Factory
 CLI --> IO
 CLI --> Tree
+Editor --> Domain
+Tree --> Domain
 Factory --> Shapes
+Shapes --> Domain
 IO --> Factory
 @enduml
 ```
 
-### 重构后
+</details>
+
+### Phase 2 依赖图
+
+![Phase 2 模块依赖图](images/phase2-dependencies.svg)
+
+<details>
+<summary>查看 PlantUML 源码</summary>
 
 ```plantuml
 @startuml
+top to bottom direction
 package "装配处" {
-  component "main / createApp\n后续配置加载器" as Host
+  component "main / createApp" as Main
+  component "PluginLoader\nPluginConfig / PluginModule" as Loader
 }
 package "插件" {
-  component "builtin-shapes" as Shapes
-  component "builtin-commands" as Commands
-  component "其他组员插件" as Optional
+  component "builtin-shapes\nbuiltin-commands" as Builtins
+  component "stats / dir\nbox / modified-star" as Optional
 }
 package "内核" {
-  component "public.ts / 四扩展点" as SDK
+  component "public.ts / contracts.ts" as SDK
   component "Registry" as Registry
   component "Cli / Runtime" as Runtime
-  component "Editor / EditCommand / SvgDocument" as Model
-  component "ShapeFactory / SvgCodec" as Codec
+  component "Editor / EditCommand" as Editor
+  component "SvgDocument / Shape / Container" as Domain
+  component "ShapeFactory" as Factory
+  component "SvgFileStore / SvgCodec" as IO
   component "TreeFormatter" as Tree
 }
-Host --> Shapes
-Host --> Commands
-Host --> Optional
-Host --> Registry
-Host --> Runtime
-Shapes --> SDK
-Commands --> SDK
+Main --> Builtins
+Main --> Optional : 代码装配
+Main --> Loader
+Main --> Runtime
+Main --> Registry
+Main --> IO
+Main --> Factory
+Loader --> Registry
+Loader ..> Optional : 配置装配时动态加载
+Builtins --> SDK
 Optional --> SDK
+SDK --> Domain
 Registry --> SDK
 Runtime --> Registry
-Runtime --> Model
+Runtime --> Editor
 Runtime --> Tree
-Codec --> SDK
-Codec --> Model
+Runtime --> SDK
+Editor --> Domain
+Tree --> Domain
+Factory --> SDK
+IO --> Factory
+IO --> Domain
 @enduml
 ```
 
-内核不导入 `plugins/` 或 `host/`。插件不导入内核内部实现或宿主，仅导入 SDK 与自身模块；这一边界有自动测试。内核内部仍可组合具体基础服务，限制针对业务插件实现，不是要求每一个内部类都再抽象一个接口。
+</details>
 
-## 3. 扩展点清单
+箭头从使用方指向依赖。虚线表示按模块名在运行时导入。插件只从[公开 SDK](../src/public.ts)获取领域抽象与契约，内核不导入插件或宿主。[架构测试](../test/architecture.test.ts)检查依赖方向和运行类的同名文件约束。各包的 index.ts 保留稳定导出。
 
-接口定义统一位于 `src/extensions/contracts.ts`，由 `src/public.ts` 导出。每个扩展实现必须是类实例；仅有同名字段的普通对象不能注册。
+## 2. 扩展点清单
 
-| 接口 | 职责与注册 | 内核实际调用点 | 当前实现 | 缺省 / 禁用行为 | 违反契约的处理 |
-|---|---|---|---|---|---|
-| ShapeProvider | name、svgTag、可选 svgKind；create、read；registerShape | `src/domain/ShapeFactory.ts:create/read/check`；`src/infrastructure/SvgCodec.ts:decode` | BuiltinShapeProvider 的六个实例；测试 PanelProvider | 默认六种图形；未注册类型报 unknown shape type；未识别 data-kind 由通用 g provider 降级 | 注册检查方法、名称与 SVG reader 唯一性；返回值须为 Shape 且 id 一致；validate 失败拒绝创建或整个读取 |
-| Command | name、syntax、requiresDocument、execute；registerCommand | `src/cli/Cli.ts:execute`；`src/application/Runtime.ts:help` | 19 个 BuiltinCommand；测试 PingCommand | 未注册报 `error: unknown command: <name>`；help 仅列已注册命令 | 元数据/方法不合法则拒绝注册；执行抛错转换为 error；非字符串或异步结果报 invalid command result |
-| TreeDecorator | decorate；可选 onEvent；registerDecorator | `src/application/Runtime.ts:tree/notify`；`src/cli/TreeFormatter.ts:tree` 只接收后缀回调 | 测试 PanelMarker；业务标签由组员接入 | 无标签时输出与 final 相同；根行 shape 为 undefined | 非单行字符串或抛错时跳过该标签、记录 `error: decorator failed: <name> (<reason>)`，其他标签继续；事件异常不撤销已成功的编辑 |
-| AttributeHandler | name、handles、apply；registerAttribute | `src/application/Runtime.ts:setAttribute`；`src/application/EditCommand.ts:execute` | 测试 PairFill；业务 box 处理器由组员接入 | 无命中时走 Shape.set 原白名单；普通 rect 的 label 仍报 unknown attribute | 多命中报 ambiguous attribute handler；非布尔 handles、异步处理、apply 抛错均拒绝；失败不回退，文档及历史不变 |
+[接口声明](../src/extensions/contracts.ts)定义四类同步契约。[Registry.load](../src/extensions/Registry.ts) 校验每个实例的名称、必需方法和元数据。无参启动时，内置提供者和命令仍通过相同的注册协议装配。
 
-`test/fixtures/probe-plugin/` 是带 package.json / contributes 的独立示例插件，覆盖全部四个扩展点。它不默认启用，不等同于最终作业要求的 stats、dir、box、modified-star。
+| 接口与职责 | 调用位置 | 实际实现 | 未启用可选插件 | 违反契约 |
+|---|---|---|---|---|
+| ShapeProvider 创建并读回图形 | [ShapeFactory.create、readOnOpen、read、check](../src/domain/ShapeFactory.ts) 与 [SvgCodec.decode](../src/infrastructure/SvgCodec.ts) | [BuiltinShapeProvider](../src/plugins/builtin-shapes/BuiltinShapeProvider.ts) 的六个实例与 [BoxProvider](../src/plugins/plugin-box/BoxProvider.ts) | 保留 rect、circle、ellipse、line、text、g。未知类型报错，未识别的 g 标记降级 | 注册时拒绝重复的标签与种类组合。创建和读回检查 Shape 实例及 id，异步结果报 `invalid shape provider result` |
+| Command 声明语法并执行命令 | [Cli.execute](../src/cli/Cli.ts) 与 [Runtime.help](../src/application/Runtime.ts) | [BuiltinCommand](../src/plugins/builtin-commands/BuiltinCommand.ts) 的 19 个实例、[StatsCommand](../src/plugins/plugin-stats/StatsCommand.ts)、[DirCommand](../src/plugins/plugin-dir/DirCommand.ts) | help 只列内置命令。执行未注册命令报 `unknown command` | 缺少语法、执行方法或文档条件时拒绝注册。非字符串或异步结果报 `invalid command result` |
+| TreeDecorator 提供行尾标签，可选接收事件 | [Runtime.tree、notify](../src/application/Runtime.ts) 为 [TreeFormatter.tree](../src/cli/TreeFormatter.ts) 提供行尾回调 | [BoxTypeLabel](../src/plugins/plugin-box/BoxTypeLabel.ts) 与 [ModifiedStar](../src/plugins/plugin-modified-star/ModifiedStar.ts) | 行尾无额外空格和标签，保留 final 的字节输出 | 非单行结果或抛错时跳过该标签，记录 `error: decorator failed`，其他装饰器继续 |
+| AttributeHandler 判断命中并修改相关部件 | [Runtime.setAttribute](../src/application/Runtime.ts) 选择处理器，[EditCommand.execute](../src/application/EditCommand.ts) 执行一次草稿事务 | [BoxAttributes](../src/plugins/plugin-box/BoxAttributes.ts) 处理框体 fill 和 label | 无命中走 [Shape.set](../src/domain/Shape.ts) 白名单，普通 rect 不能设置 label | 非布尔判定、多个命中、异步写入或抛错均终止操作，不提交部分修改 |
 
-## 4. 插件注册及宿主装配
+[独立探针](../test/fixtures/probe-plugin/)用一组额外的形状和命令验证四个扩展点，未加入默认启动。
 
-### 当前代码装配
+## 3. 两种装配与配置
 
-`src/host/createApp.ts:createApp` 创建 Registry，将内置插件实例与各包 package.json 中的 contributes 交给 `Registry.load`，再创建 ShapeFactory、SvgCodec、Runtime、Cli。调用 `createApp({builtins:false})` 可得到空框架；它仍可启动和处理输入，但没有任何已注册命令。
+[createApp](../src/host/createApp.ts) 先装配内置图形和命令，向工厂、运行时和 CLI 注入同一个注册表。外层 [main.ts](../src/main.ts) 在读取第一行输入前完成插件加载。无参数启动只提供内置能力，可用 `createApp({ builtins: false })` 构造空注册表做独立测试。
 
-所有新增插件应在使用 CLI 前完成注册。运行期间动态卸载、替换插件和追溯历史事件不在本阶段协议内。
-
-```ts
-const app = createApp();
-const result = app.registry.load(new MyPlugin(), manifest, options);
-if (!result.ok) console.error(result.error);
-// 此后使用 app.cli.execute(...)，或把 app.cli 交给 REPL。
-```
-
-### 配置装配的接续边界
-
-动态加载器由第 3 项负责人实现，位于宿主侧，最后调用同一个 `registry.load(instance, manifest, options)`，不能另建直接写注册表的路径。Registry 不解析模块名，不读取插件配置，不做具体插件名称映射。
-
-目标配置格式按任务书：
+- **方式 A**　运行 `node src/main.ts --plugins`。在组合根的 `fromCode` 列表中指定包目录和延迟导入函数。前者提供清单，后者由 TypeScript 检查默认类。两者必须指向同一个包，评审接入时应一并核对。
+- **方式 B**　运行 `node src/main.ts --config plugins.config.json`。使用 [PluginConfig.read](../src/host/PluginConfig.ts) 检查整份文件。以下示例只启用 stats，完整的[根配置](../plugins.config.json)依次启用 stats、dir、box、modified-star。
 
 ```json
 {
   "plugins": [
-    { "module": "./src/plugins/my-plugin", "options": { "mode": "demo" } },
-    { "module": "@svgframe/another-plugin", "enabled": false }
+    { "module": "./src/plugins/plugin-stats" },
+    { "module": "./src/plugins/plugin-dir", "enabled": false }
   ]
 }
 ```
 
-**此格式是后续加载器的接口约定，当前 CLI 尚未实现 --config。** 相对路径以配置文件目录为基准；enabled=false 完全跳过；按数组顺序加载；options 原样传入 activate。
+`plugins` 为有序数组。每项包含非空字符串 `module`，可选布尔值 `enabled` 和对象 `options`。禁用项不解析、不导入。相对路径从配置文件所在目录起算，目录使用自身的 package.json 和 main，直接指定入口文件时用同目录清单。裸包名按当前进程的 ESM 导入条件选择入口，按包名定位根清单。插件默认导出无参类，选项作为 `activate(context, options)` 的第二个参数原样传入。
 
-| 失败 | 当前负责层 |
+[PluginLoader](../src/host/PluginLoader.ts) 的两个入口共用同一个加载方法。配置文件无效时报告 `error: invalid plugin config`，保留内置命令。顶层模块缺失、没有默认导出、激活抛错、清单不符和同类重名的诊断与处理见[装配说明](../src/host/README.md)。模块已经定位后，求值、依赖或构造阶段失败归入插件启动失败，避免把内部依赖误报为顶层包丢失。
+
+## 4. 命令与目录适配器
+
+命令扩展与编辑历史各有一个 Command。前者是 [SDK 命令接口](../src/extensions/contracts.ts)，用于分派、显示语法和约束文档前置条件。后者是 [application/Command](../src/application/Command.ts)，由 Editor 管理执行、撤销和重做。只读命令不会产生历史单元。
+
+`stats` 沿 [SvgDocument.all](../src/domain/SvgDocument.ts) 返回的深度优先顺序遍历。按首次出现顺序输出叶子类型，g 和 box 计入容器，根不计，空文档输出 `(total 0, containers 0)`。
+
+`dir` 在尚未创建文档时也可使用，工作目录始终是进程当前目录。文件系统 API 和显示逻辑在以下边界分开。
+
+| 适配器角色 | 实体 | 职责 |
+|---|---|---|
+| 客户端 | [DirCommand](../src/plugins/plugin-dir/DirCommand.ts) | 只依赖 Directory，处理参数、错误、次序和格式 |
+| 目标接口 | [Directory](../src/plugins/plugin-dir/Directory.ts) | 提供 cwd 和 list，目录项只暴露名称及是否为目录 |
+| 适配器 | [NodeDirectory](../src/plugins/plugin-dir/NodeDirectory.ts) | 转换 Dirent，并由 [DirPlugin](../src/plugins/plugin-dir/DirPlugin.ts) 在激活时注入 |
+| 被适配者 | Node 的 process.cwd 和 fs.readdirSync | 返回实际进程路径和直接子项 |
+
+目录优先，各组按名称的 UTF-16 码元升序排列。保留隐藏项，忽略 `.` 和 `..`，不跟随符号链接，特殊项归入 `[FILE]`。两类标记后均有两个空格。空目录显示 `(empty directory)`，访问失败给出路径。验证覆盖[替身和临时目录](../src/plugins/plugin-dir/dir.test.ts)及[查询前后的文档与历史](../src/plugins/test/commands.test.mjs)。
+
+## 5. 架构决策记录
+
+### ADR-001 · 同一次 set 只提交一份草稿
+
+`handles` 通过公开的 AttributeContext 拿到目标与文档的独立快照。BoxAttributes 用具体的 Box 类型和属性名判断是否负责，借助 `part` 与 `set` 修改受保护的部件。没有处理器时保留白名单，多于一个则报 `ambiguous attribute handler`。拒绝歧义使加载顺序无法悄悄改变属性含义。
+
+唯一命中的处理器在草稿上执行。成功后先验证整棵树，再保存编辑前后的快照。部分修改后抛错会丢弃草稿，保留文档和两侧历史。撤销和重做恢复完整快照，成本随文档大小增加。[回归测试](../test/extensions.test.ts)覆盖多部件修改、冲突、草稿引用泄漏与异常。
+
+### ADR-002 · 读回时先确定提供者，复合图形等待完整子树
+
+[ShapeFactory](../src/domain/ShapeFactory.ts) 优先按标签和 data-kind 找专用提供者，再选择同标签的通用提供者。无 box 插件时，`<g data-kind="box">` 降级为普通分组，子图形仍可编辑，再次保存不保留专用标记。已安装插件且结构损坏时拒绝整个读入，保持原文档和历史。
+
+[SAX 编解码器](../src/infrastructure/SvgCodec.ts) 先预留所有显式 id 并查重。默认提供者在闭标签收到完整文本和子树。内置提供者显式选择 `readOnOpen`，在开标签读取类型和属性，后续逐步接收文本及孩子。这让父级错误仍先于子级错误报告，也让 box 能在拿到两个必要部件以后再校验。见[读取顺序回归](../test/svg-read-order.test.ts)。
+
+### ADR-003 · 由复合图形声明结构不变量
+
+[Box](../src/plugins/plugin-box/Box.ts) 是 Container，移动和缩放会递归到子节点。`create box n ...` 生成 n-rect 和 n-label，加入文档前检查整棵子树的 id。框允许嵌套和整体删除，拒绝解组。必需部件必须是框的直接子节点且类型正确，直接删除、移走或分组导致不变量失效时整次编辑回滚。
+
+创建、平移和属性反馈由图形提供。标题撤销文案在编辑前记录，避免连续改名后读到新标题。树继续使用 final 的几何属性格式，(box) 只由标签插件追加。见[结构保护与读回测试](../src/plugins/test/box.test.mjs)。
+
+### ADR-004 · 按内容判断未保存变化，自底向上传播
+
+[ModifiedStar](../src/plugins/plugin-modified-star/ModifiedStar.ts) 用实例字段保存基线和变化集合。init 建立空画布基线。成功保存或读入重建基线。比较画布尺寸、类型、排序后的属性、文本与有序子节点 id，新建节点立即标星。任一子树变化会让祖先标星，撤销到保存点或手动改回原值时清星。失败操作不更新基线。
+
+装饰器接收快照，生成单行字符串。宿主沿注册顺序以一个空格拼接非空标签，根行没有 shape。默认四包配置下为 `g#n (box) *`。单个标签出错时其他标签仍可显示。见[独立状态机](../src/plugins/plugin-modified-star/star.test.ts)和[两种顺序的组合验证](../src/plugins/test/modified-star.test.mjs)。
+
+### ADR-005 · 配置先整体校验，插件逐包原子提交
+
+配置结构先全部验证，避免后半份格式错误时前面的插件已经执行。每个插件的 [package.json 示例](../src/plugins/plugin-box/package.json)通过 contributes 声明 shapes、commands、decorators 和 attributes。缺省类别视为空数组，显式 null、重复声明和未知类别均无效。
+
+激活期间所有注册写入临时表。同步激活结束后逐类核对名称集合，顺序不影响清单比较。同类重复注册、清单不一致或激活失败时放弃当前包，保留成功的包并继续。注册上下文随后关闭。注册回滚只保护注册表，插件自己的外部操作无法撤回，因此只加载可信包。见[注册与异常测试](../src/host/PluginLoader.test.ts)。
+
+## 6. 迭代证据与质量保证
+
+| 阶段 | 核对入口 |
 |---|---|
-| 顶层模块找不到、没有默认导出、模块求值或依赖失败 | 待接入的宿主加载器区分并输出任务书要求的错误 |
-| 配置语法或结构错误，回退默认内置能力 | 待接入的宿主加载器 |
-| activate 抛错、清单不一致、重复注册、全部暂存注册回滚 | 已实现的 Registry.load |
-| 继续加载后续插件、汇总启动诊断 | 宿主遍历配置；不能因某个 load 失败退出 |
+| 基线及内核重构 | `final` 对照 `79013d1`。由 Git 历史回算的[交接度量](../docs/metrics/p2-cli-core.md)保留了当时的源码范围 |
+| 命令、复合图形、标签 | `af04bfb`、`22b7446`、`59c3e02` 独立接入。源码边界和必要样本变更见[差异检查](../src/host/verify/README.md) |
+| 两种装配 | [代码版 406eca1](https://github.com/Nozomi-Kitauji/SE-lab/commit/406eca1dfb61777b80987ace475069436b237a80) 和 [配置版 18fc627](https://github.com/Nozomi-Kitauji/SE-lab/commit/18fc6274dcd922d85b21eb034d04191712252c1f) 共享父提交 `4be3960`，均使用各自的入口与当时的预期输出 |
+| 发布复核 | [冻结度量](../docs/metrics/freeze.md)列出每个运行文件的职责、行数与圈复杂度。[复算说明](../docs/metrics/README.md)区分内置和可选插件，并排除测试、构建产物和独立编辑器扩展 |
 
-Registry.load 返回 `{ok:true}` 或 `{ok:false,error}`，不自行打印。重复注册的精确错误是 `error: duplicate registration: <category>/<name>`；清单不符和激活失败格式按任务书。所有暂存项在成功校验后一次提交，既有插件不受失败影响。
+复杂度从单一的 Cli 转移到命令、运行时和注册表。内核增加了冲突处理、隔离快照和契约校验，整个程序的路径数随功能增加。单看复杂度合计无法判断可扩展性。接入一个插件是否仍需修改内核，可以直接用两次接入提交的文件差异和跨版本回放核实。
 
-## 5. ADR
+### AI 协作中实际发现并修正的问题
 
-### ADR-001：属性处理器使用公开目标上下文与单次编辑事务
+- 早期配置版只有配置文件变更，原入口忽略了 `--config`。改用两个历史入口分别执行后复现失败。随后以已有双装配的提交为共同父版本，独立验证接入前后及两份输出。
+- 仅按入口最近的清单查找会误读父包或 dist 的模块声明。现按指定目录、文件或包名确定清单边界，并用 Node 原生导入对照默认和自定义条件。
+- 只检查常规 Error 漏掉了无法转成字符串的异常。真实子进程测试验证，即使错误消息本身抛错，加载器仍给出单行诊断并继续启动。
+- 只对齐正常 SVG 会话会遗漏首条错误顺序变化。补充父子节点同时出错、嵌套框和混合文本回归，再对照 final。
+- Windows 自动换行会污染逐字节比较。预期文件固定为 LF，兼容已有 CRLF 样本，原始输出和保存文件不做转换。
 
-决定：`handles({document,shape},attr)` 接收独立快照，必须是纯判断；`apply({document,shape},attr,value)` 接收事务草稿。两个方法使用同一公共领域 API，无需访问 Editor 内部字段。
-
-多个处理器命中时直接拒绝，错误为 `ambiguous attribute handler: <id>/<attr>`，不设置隐含优先级。零命中时调用 Shape.set；命中后 apply 失败绝不回退。
-
-一次 set 只调用一次 Runtime.edit。EditCommand 克隆原文档，执行全部子修改，调用文档 validate，再提交独立快照。只有成功后才压入 undo 栈并清空 redo。失败丢弃草稿，历史不变；undo/redo 各恢复完整快照。回调必须同步，Promise 会被拒绝。
-
-代价：全量文档快照有时间和内存成本，适合本实验的小文档。没有宣称是大规模 SVG 编辑的增量事务实现。
-
-证据：`test/extensions.test.ts` 的多部件撤销、部分修改后抛错、多命中、异步处理和草稿引用隔离测试。
-
-### ADR-002：SVG 读回以 tag + data-kind 选择 provider
-
-决定：ShapeProvider 提供 svgTag 与可选 svgKind。读取一个完整元素及其子树后，优先选择 data-kind 匹配的 provider；没有匹配时使用同 tag 的通用 provider。同一 tag/kind 组合只能注册一次。
-
-普通 g provider 忽略 data-kind，实现未安装 box 等插件时降级为普通分组。已匹配 provider 后，如果必要子部件缺失、类型错误或 validate 失败，拒绝整个读取，不静默尝试通用 g。原文档和历史保持不变。全局重复 id 在 XML 第一遍扫描时拒绝，降级不豁免。
-
-序列化通过 Shape.serializationEntries() 写出插件元数据，通用编解码器不识别任何业务类型名。插件 clone() 必须保持具体类型、元数据及子树。
-
-证据：原 SVG 测试、probe round-trip、缺部件/错部件/重复 id 测试。最终 box 的 ID 规则仍由其实现遵循任务书。
-
-### ADR-003：复合图形不变量由插件声明、事务统一校验
-
-决定：提供公共 Container 抽象。复合图形 override validate() 约束必要子部件，override canUngroup=false 拒绝拆散。新增整棵子树时检查全部 id，而不是只检查根节点。每次编辑提交前都执行 SvgDocument.validate()，从而覆盖 delete、addto、group 等普通命令。
-
-移走或删除必要部件后 validate 抛错，则整个命令回滚；删除整个复合图形合法。插件无需修改这些内置命令。validate 必须是纯、同步校验。clone 必须返回完整独立副本。
-
-证据：probe 的子部件冲突、删除/移走/分组拒绝、整体删除撤销和嵌套测试。
-
-### ADR-004：标签顺序与状态通知
-
-决定：标签按插件成功加载顺序及插件内部 registerDecorator 顺序拼接，非空标签之间用一个空格连接；不重新排序。各标签互不感知，状态封装在实例内。
-
-Runtime 在 init/read/resize/edit/save/undo/redo 成功后发送 onEvent，提供 before、当前 document、savedDocument 的独立快照。失败操作不发事件；read/save 更新保存快照，init 清空保存快照，resize 保留保存快照。历史屏障继续遵循 Phase 1。
-
-建议 modified-star 采用“内容与保存快照不一致”的语义：新节点可立即标星，undo 回到保存点消失；祖先按子树内容差异传播，根包含画布尺寸差异。**业务 dirty 判定与星号状态机由标签负责人实现并测试，本次只实现所需事件和快照契约。** 选择别的任务书允许语义时，应更新最终 ADR，但无需改内核。
-
-每个插件收到隔离快照；标签抛错仅追加诊断，不允许把已经成功提交的编辑伪装成已回滚。无标签时不改变原树输出。
-
-证据：顺序/故障隔离测试、保存点 undo 的事件快照测试、final 字节级对照。
-
-### ADR-005：先暂存注册，再校验清单，最后一次提交
-
-决定：所有激活都必须经过 Registry.load。注册名在各自类别内唯一；同名不同类别合法。contributes 只允许 shapes/commands/decorators/attributes，缺省为空，比较类别与名称集合，不依赖清单数组顺序。重复清单名称属于无效清单。
-
-插件 activate 同步执行，注册写入局部 Registry。即使插件捕获了注册冲突异常，也不能提交剩余项。清单一致后才原子合并；失败丢弃所有暂存项。激活结束后保存下来的 PluginContext 失效，防止延迟注册绕过清单校验。options 原样传递。
-
-动态 import 可以由宿主异步执行，但 activate 与各运行扩展均为同步协议。插件是受信任进程内代码，本框架不提供 JavaScript 安全沙箱，也无法回滚 activate 自行进行的外部文件写入等副作用。
-
-证据：各类别重名、四类别整体回滚、清单不符、异常激活、关闭后的注册、异步激活和 options 测试。
-
-## 6. 设计模式与原则
-
-- Command：CLI 的 Command 是命令分发协议，含只读命令；application/Command 是内部可撤销编辑协议，两者不混用。只读 stats/dir 不调用 edit，因此不进入历史。
-- Composite：Shape / Container / SvgDocument 统一处理叶子和容器；具体 Group 移入内置插件。
-- OCP：新增命令、图形、标签、属性处理器只注册类实例。内核按接口调用，不按业务插件名分支。
-- Decorator 扩展点：TreeDecorator 为文本行提供后缀，是输出扩展钩子；没有刻意宣称它与经典“同接口包装对象”Decorator 完全等同。
-- Adapter：DocumentStore 隔离 SVG 文件存取。dir 的目录访问接口及 Node 文件系统适配器由 dir 插件负责人另行实现；不要复用 SVG 文件存储接口来假装目录适配器。
-
-## 7. 验证与收尾
-
-详见 [VALIDATION.md](VALIDATION.md)。一键 `npm run verify`；交接说明见 [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md)。
-
-最终 p2 之前必须集成：业务插件独立测试、加载器四条失败路径及配置异常、真实 dir 适配器测试、A/B 两次插件接入提交的零内核差异证据、全部要求会话的双装配逐字节比较、脚本生成的 metrics、VSCode 证据和 dsh 成果。然后统一打 p2；不得改写 final。
-
-## 8. AI 协作检查记录
-
-本次 AI 基于现有源代码完成重构，运行工具检查和自动测试。以下是实际检查与修正，不代表用户已完成新一轮人工验收：
-
-1. 区分旧的撤销 Command 与新的 CLI Command，避免把只读命令放入 undo 栈。
-2. 将 SVG 读取改为完整子树交给 provider，确保复合图形能够验证必要部件。
-3. 将原有“只检查新增根 id”修正为检查整棵子树，增加失败原子性测试。
-4. 为属性处理器使用草稿，检查冲突与异步返回，防止失败后默认回退或部分提交。
-5. 检查框架对业务实现的反向依赖，并增加静态依赖边界测试。
-6. 第一阶段 7 组测试保持原断言，只调整构造入口；新增扩展与架构测试。
-7. 独立运行 Git final 和当前程序，对照终端输出与 SVG 字节，不能仅凭“测试都通过”宣称兼容。
-8. 为队友保留代码/配置装配共用注册入口，明确未实现的组员任务，不提前创建最终 p2。
+[验收步骤](VALIDATION.md)包含统一测试、固定目录、两份历史演示和发布复核的完整命令。

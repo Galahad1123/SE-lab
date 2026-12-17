@@ -1,9 +1,7 @@
 import { Container } from './Container.ts';
 import { Shape } from './Shape.ts';
-class Root extends Container {
-  readonly tag = 'svg';
-  clone(): Root { return this.copyChildrenTo(new Root(this.id)); }
-}
+import { Root } from './Root.ts';
+
 export class SvgDocument {
   private root = new Root('__root__');
   private w: number;

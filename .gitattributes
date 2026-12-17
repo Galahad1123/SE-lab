@@ -1,0 +1,2 @@
+# 逐字节核对 CLI 输出，Windows 检出时也保留 LF。
+*.expected text eol=lf

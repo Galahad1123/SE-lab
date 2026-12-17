@@ -22,7 +22,7 @@ test('§6.1 B session, stats, SVG round-trip and optional fallback', t => {
   process.chdir(cwd);
   const { run, registry, codec, runtime } = setup();
   const input = readFileSync(new URL('box.txt', import.meta.url), 'utf8').trimEnd();
-  const expected = readFileSync(new URL('box.expected', import.meta.url), 'utf8').split('\n').slice(1);
+  const expected = readFileSync(new URL('box.expected', import.meta.url), 'utf8').replaceAll('\r\n', '\n').split('\n').slice(1);
   assert.deepEqual((input.split('\n').map(run).join('\n') + '\n').split('\n'), expected);
   assert.ok(registry.load(new StatsPlugin(), stats).ok);
   assert.equal(run('stats'), 'rect: 2  text: 2  line: 1  (total 5, containers 3)');
@@ -106,4 +106,27 @@ test('malformed reads reject the whole document and preserve history', t => {
     assert.equal(run('tree'), original);
   }
   assert.match(run('undo'), /undone: g#original/);
+});
+
+
+test('复合图形用编辑前的标题反馈撤销，普通属性与重新读回的框保持各自语义', () => {
+  const { run, codec, runtime } = setup();
+  run('init');
+  run('create g group');
+  assert.equal(run('create box n 1 2 120 40 "第一版" in group'),
+    'box#n created (g#n + rect#n-rect + text#n-label) in g#group');
+  assert.equal(run('move n -3 8'), 'box#n moved by (-3,8)');
+  assert.equal(run('undo'), 'box#n moved back by (3,-8)');
+  assert.equal(run('set n fill red'), 'box#n fill propagated to n-rect');
+  assert.equal(run('set n label "第二版"'), 'box#n label updated: "第二版"');
+  assert.equal(run('set n label "第三版"'), 'box#n label updated: "第三版"');
+  assert.equal(run('undo'), 'box#n label restored: "第二版"');
+  assert.equal(run('undo'), 'box#n label restored: "第一版"');
+  assert.equal(run('redo'), 'redone: box#n label updated: "第二版"');
+  const xml = codec.encode(runtime.document);
+  runtime.replace(codec.decode(xml).document, undefined, 'read');
+  assert.equal(run('set n label "读回"'), 'box#n label updated: "读回"');
+  assert.equal(run('undo'), 'box#n label restored: "第二版"');
+  assert.equal(run('set n stroke black'), 'box#n updated: stroke="black"');
+  assert.equal(run('set n-rect fill blue'), 'rect#n-rect updated: fill="blue"');
 });
