@@ -1,113 +1,42 @@
-# 插件与加载器交接指南
+# CLI 插件开发指南
 
-## 稳定入口
+在仓库根目录用 Node.js 24+ 启动。默认只注册内置图形和命令。要体验可选插件，任选一种装配方式。
 
-运行：`src/main.ts`。宿主：`src/host/createApp.ts:createApp`。插件 SDK：`src/public.ts`。详细接口：`src/extensions/contracts.ts`。
+| 启动命令 | 可选插件来自 |
+|---|---|
+| `node src/main.ts --plugins` | [组合根](../src/main.ts)的代码清单 |
+| `node src/main.ts --config plugins.config.json` | [根配置文件](../plugins.config.json)的 `plugins` 数组 |
 
-插件放在独立目录，例如 `src/plugins/plugin-stats/`，含 package.json 与默认导出的类。其他插件不得导入 builtin-commands；SDK 不导出具体 Rect/Group 类，避免业务插件相互耦合。可使用公开 Shape/Container 派生自己的具体类，或在命令执行时通过 context.shapes.create 创建已装配图形。
+两种方式默认都按 stats、dir、box、modified-star 的顺序加载。输入 `help` 可看到新增命令，`dir` 在初始化画布前即可使用。
 
-## 最小命令插件
+## 从一个命令插件开始
 
-`src/plugins/plugin-hello/index.ts`：
+以 [stats 包](../src/plugins/plugin-stats/) 为例，在独立目录中组织插件。
 
-```ts
-import type { Command, CommandContext, Plugin, PluginContext } from '../../public.ts';
+1. 实现 [StatsCommand](../src/plugins/plugin-stats/StatsCommand.ts) 一类的命令对象，提供 `name`、`syntax`、`requiresDocument` 和同步的 `execute`。只读命令可使用 `context.document` 快照，直接返回显示文本，不调用编辑接口。
+2. 让[插件类](../src/plugins/plugin-stats/StatsPlugin.ts)在同步的 `activate(context, options)` 中注册命令实例。每个类使用同名文件，由 [index.ts](../src/plugins/plugin-stats/index.ts) 默认导出可无参构造的插件类。插件只从[公开 SDK](../src/public.ts) 引用内核类型。
+3. 在[包清单](../src/plugins/plugin-stats/package.json)中用 `main` 指向入口，`contributes.commands` 声明命令名。类似地，图形、树标签和属性处理器分别使用 `shapes`、`decorators`、`attributes`。省略的类别视为空列表，显式 `null` 无效。
+4. 接入方式 A 时在组合根的 `fromCode` 列表添加包路径和导入函数。接入方式 B 时只在配置的数组里添加一项，例如 `{"module":"./src/plugins/plugin-stats"}`。已有同一插件时勿重复添加。
 
-class HelloCommand implements Command {
-  readonly name = 'hello';
-  readonly syntax = 'hello';
-  readonly requiresDocument = false;
-  execute(args: readonly string[], _context: CommandContext): string {
-    if (args.length) throw new Error('hello takes no arguments');
-    return 'hello';
-  }
-}
-export default class HelloPlugin implements Plugin {
-  activate(context: PluginContext, _options?: unknown): void {
-    context.registerCommand(new HelloCommand());
-  }
-}
-```
+## 选择扩展点
 
-同目录 package.json：
-
-```json
-{
-  "name": "@svgframe/plugin-hello",
-  "type": "module",
-  "main": "./index.ts",
-  "contributes": { "commands": ["hello"] }
-}
-```
-
-在组合根导入默认类与清单，创建实例后调用 registry.load。配置加载器也要调用这个函数；不得直接调用 activate 绕过事务。默认导出约定为插件类，加载器可支持默认导出实例，但须明确识别和校验，不能硬编码插件名。
-
-## 各组员所需接口
-
-| 任务 | 使用方式 | 注意事项 |
+| 需求 | 注册方法与工作方式 | 可参考的实现 |
 |---|---|---|
-| stats | Command.requiresDocument=true；context.document；Container 类型；深度优先遍历 children | document 是快照；空容器仍是 Container，不能按 children.length 判断是否叶子；不调用 edit |
-| dir | Command.requiresDocument=false；将自己的目录访问接口注入命令构造器 | 不访问 context.document，不调用 edit/replace/saved；cwd 从目录适配器取得；可用测试替身 |
-| box 创建 | ShapeProvider.create；继承 Container；返回完整子树 | 使用 id-rect/id-label，clone 保留具体类型；内核负责全局新增 id 检查 |
-| box 读回 | svgTag='g'，svgKind='box'；read(element) | children 已解析；检查必需部件 id 和类型；错误抛出则整次 read 失败 |
-| box 序列化 | override serializationEntries() | 追加 ['data-kind','box']；clone 保留语义 |
-| box 结构保护 | override validate()、canUngroup=false | validate 检查必要部件；普通 delete/addto/group 后自动检查并回滚 |
-| box 属性 | AttributeHandler.handles/apply，命中 box 的 fill 或 label | apply 通过 document.find 或 shape.children 修改草稿；不得再调用 edit；一次 set 已是一次事务 |
-| (box) 标签 | TreeDecorator.decorate(row) | 返回 '(box)' 或空串；不要把类型标签写进 summary，才能独立禁用 |
-| modified-star | TreeDecorator.onEvent；row.savedDocument；实例字段 | 所有状态放实例；装配后再开始会话；新建/祖先传播语义写进最终 ADR |
-| 加载器 | registry.load(instance,manifest,options) | 动态模块解析在 host；返回错误后继续下一个插件；默认内置先装配 |
+| 新增命令 | `registerCommand` 注册 `Command`。无需文档时声明 `requiresDocument = false`。修改文档时通过 `context.edit` 提交一次编辑。 | [DirCommand](../src/plugins/plugin-dir/DirCommand.ts) 通过 [Directory](../src/plugins/plugin-dir/Directory.ts) 访问目录，真实实现为 [NodeDirectory](../src/plugins/plugin-dir/NodeDirectory.ts)。 |
+| 创建或读回图形 | `registerShape` 注册 `ShapeProvider`。创建按类型名查找，读回时优先匹配 `svgTag` 和 `data-kind` 对应的 `svgKind`，再尝试该标签的通用提供器。 | [BoxProvider](../src/plugins/plugin-box/BoxProvider.ts) 还原 [Box](../src/plugins/plugin-box/Box.ts)。缺少插件时文件中的框降级为普通分组。 |
+| 扩展属性 | `registerAttribute` 注册 `AttributeHandler`。每次 `handles` 使用隔离快照。零命中走原白名单，多命中拒绝。唯一命中的 `apply` 在同一草稿上修改所有部件，抛错则整次回滚，撤销和重做历史不变。 | [BoxAttributes](../src/plugins/plugin-box/BoxAttributes.ts) 把 `fill` 和 `label` 分别转给内部矩形和文字。 |
+| 给结构树加标签 | `registerDecorator` 注册 `TreeDecorator`。用 `decorate` 返回单行标签或空串，根行的 `shape` 为 `undefined`。非空标签按注册顺序用一个空格拼接。 | [BoxTypeLabel](../src/plugins/plugin-box/BoxTypeLabel.ts) 和 [ModifiedStar](../src/plugins/plugin-modified-star/ModifiedStar.ts) 可同时显示。后者通过 `onEvent` 维护实例状态，修改传播到祖先，撤销回保存点后清星。 |
 
-API 不返回 Editor 或 undo/redo 数组。修改必须用 context.edit 或已有 context.setAttribute。禁止通过导入内部 Runtime/Editor 绕过公开契约。
+### 图形的读取时机
 
-## 一次属性修改的调用过程
+[ShapeProvider](../src/extensions/contracts.ts) 默认在闭标签调用一次 `read`，此时文本和子树完整。复合图形可直接检查必需部件，校验失败将拒绝整个文档。图形的 `clone()` 要保留具体类型、属性和子树，保存所需的额外标记由 `serializationEntries()` 提供。
 
-```text
-set 命令
-  → context.setAttribute(id, attr, value, message)
-  → 查询所有 handlers（每次 handles 都有独立快照）
-  → 零命中：Shape.set；一命中：handler.apply；多命中：报错
-  → 一个 EditCommand 草稿，完成所有子部件修改
-  → 全局 ID 与各图形 validate
-  → 成功提交一次历史；失败丢弃全部草稿
-```
+[内置提供器](../src/plugins/builtin-shapes/BuiltinShapeProvider.ts) 使用 `readOnOpen = true`，在开标签时先校验类型和属性，保持 Phase 1 的报错顺序。此时传给 `read` 的文本和子列表为空，返回值必须能通过初始校验。随后编解码器调用 `appendText`，通过 `Container.insert` 挂接已完成的子节点。需要完整子树的插件保留默认设置。
 
-处理器不需要自己实现 undo/redo。不得吞掉异常来掩盖未完成修改。
+## 装配与失败处理
 
-## 标签事件
+- [加载器](../src/host/PluginLoader.ts)按顺序创建独立实例，跳过 `enabled: false` 的条目，将可选的 `options` 对象原样传给 `activate`。相对路径从配置文件所在目录解析。安装包的 `exports` 按当前 Node 进程的 ESM 导入条件选择，包括适用的 `module-sync` 和 `--conditions`。
+- 两种方式都调用 [Registry.load](../src/extensions/Registry.ts)。它先暂存当前插件的注册，激活结束再逐类比较声明与实际名称集合。同类重名、清单不符或激活失败都会丢弃本包的全部注册，保留已成功的插件并继续加载。插件在当前进程中执行，注册回滚无法撤销插件自己的文件操作。
+- 顶层模块未找到和模块内部依赖失败分别诊断。启动诊断折成单行，无法转换为文本的异常显示为 `unprintable error`。配置文件整体无效时仅启用内置能力。具体错误格式见[装配说明](../src/host/README.md)。
 
-| kind | 触发时机 | savedDocument |
-|---|---|---|
-| init | 新文档成功替换 | undefined |
-| read | 成功读取并替换 | 读取后的快照 |
-| save | 文件写入成功后 | 刚保存的快照 |
-| resize | canvas 修改成功 | 保持上次保存快照 |
-| edit / undo / redo | 状态成功变更 | 保持上次保存快照 |
-
-事件与行上下文的文档都是独立副本。onEvent 不应抛错；抛错时输出诊断并继续，不回滚已经成功的命令。没有运行时卸载协议。每次创建宿主使用新的插件实例，避免跨会话共享状态。
-
-## 加载器负责人接入顺序
-
-1. 调用 createApp() 得到默认内置能力。
-2. 根据代码装配列表或配置解析模块、清单与 options；为类创建实例。
-3. 调用 app.registry.load(instance, manifest, options)，失败时输出 result.error 并继续。
-4. 所有插件装配结束后，将 app.cli 交给 REPL 或会话运行器。
-5. 增加 --config 参数解析。现有 main 的 REPL 应复用，不改变默认输出。
-6. 验证两种方式的插件集合、加载顺序、options、初始文件和工作目录一致。
-7. 保留本次框架提交，再用独立接入提交证明新增插件不改内核或既有插件。
-
-Registry 已测试激活异常、清单不符、重复注册与回滚；模块找不到、无默认导出、模块依赖/求值失败、非法配置仍由加载器测试。完整双装配脚本是新的组员交付，不能将 verify:compat 当成双装配验收。
-
-## 运行现有示例
-
-```powershell
-npm.cmd run demo:extensions
-node --test test/extensions.test.ts
-```
-
-示例目录 `test/fixtures/probe-plugin/` 只导入 SDK，可用于参考四扩展点类实现。它故意使用 probe-panel/pair-fill 名称，避免与真实 box、标签插件冲突。
-
-## Git 与最终发布
-
-在同一个远程仓库协作；在框架提交之上各开分支。新增插件应主要新增自身目录，装配改动留给顶层组合根或配置。完成集成后由统一负责人整理文档和创建 p2。
-
-不要提前移动 final 或用当前核心交接状态标记全组 p2。最终 metrics 从 Git final/p2 生成；本次新增文件不能只留在本地，否则其他组员无法复用。
+运行 `npm run demo:extensions` 可查看四个扩展点协作的最小会话。自查插件行为与接入范围时参见[验收步骤](VALIDATION.md)。
