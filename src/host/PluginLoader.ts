@@ -12,7 +12,7 @@ export class PluginLoader {
 
   constructor(registry: Registry, report: (message: string) => void) {
     this.registry = registry;
-    this.report = report;
+    this.report = message => report(message.replace(/[\r\n\u2028\u2029]+/g, ' '));
   }
 
   async fromCode(base: string, entries: readonly CodeEntry[]): Promise<void> {
@@ -26,6 +26,15 @@ export class PluginLoader {
     const entries = PluginConfig.read(base);
     if (!entries) return this.report('error: invalid plugin config');
     for (const entry of entries) await this.load(base, entry);
+  }
+
+  private static reason(error: unknown): string {
+    // 插件可抛出任意值，读取 message 或转成字符串也可能再次抛错。
+    try {
+      return String(error instanceof Error ? error.message : error);
+    } catch {
+      return 'unprintable error';
+    }
   }
 
   private async load(base: string, entry: PluginEntry, loadCode?: CodeEntry['load']): Promise<void> {
@@ -43,8 +52,7 @@ export class PluginLoader {
       const result = this.registry.load(new exports.default(), manifest, entry.options);
       if (!result.ok) this.report(result.error!);
     } catch (error) {
-      const reason = (error instanceof Error ? error.message : String(error)).replace(/[\r\n]+/g, ' ');
-      this.report(`error: plugin failed to activate: ${name} (${reason})`);
+      this.report(`error: plugin failed to activate: ${name} (${PluginLoader.reason(error)})`);
     }
   }
 }
