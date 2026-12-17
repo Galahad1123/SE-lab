@@ -33,6 +33,7 @@ export class Registry {
       }
       if (category === 'shapes') {
         const provider = entry as ShapeProvider;
+        if (provider.readOnOpen !== undefined && typeof provider.readOnOpen !== 'boolean') reject(`invalid extension: shapes/${entry.name}`);
         if (typeof provider.svgTag !== 'string' || !provider.svgTag || (provider.svgKind !== undefined && (typeof provider.svgKind !== 'string' || !provider.svgKind))) reject(`invalid extension: shapes/${entry.name}`);
         if ([...this.shapes(), ...staged.shapes()].some(p => p.svgTag === provider.svgTag && p.svgKind === provider.svgKind)) reject(`duplicate SVG reader: ${provider.svgTag}/${provider.svgKind ?? ''}`);
       }
@@ -48,10 +49,10 @@ export class Registry {
     };
     try {
       if (!manifest || typeof manifest.name !== 'string' || !manifest.name) throw new Error('invalid plugin manifest');
-      const declared = manifest.contributes ?? {};
-      if (typeof declared !== 'object' || Array.isArray(declared) || Object.keys(declared).some(k => !categories.includes(k as Category))) throw new Error('invalid plugin manifest');
+      const { contributes: declared = {} } = manifest;
+      if (!declared || typeof declared !== 'object' || Array.isArray(declared) || Object.keys(declared).some(k => !categories.includes(k as Category))) throw new Error('invalid plugin manifest');
       for (const category of categories) {
-        const names = declared[category] ?? [];
+        const names = declared[category] === undefined ? [] : declared[category];
         if (!Array.isArray(names) || names.some(n => typeof n !== 'string' || !n || /\s/.test(n)) || new Set(names).size !== names.length) throw new Error('invalid plugin manifest');
       }
       if (!plugin || typeof plugin.activate !== 'function') throw new Error('invalid plugin activate');
