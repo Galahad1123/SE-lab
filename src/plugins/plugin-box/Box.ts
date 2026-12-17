@@ -1,4 +1,4 @@
-import { Container, type Shape } from '../../public.ts';
+import { Container, type EditFeedback, type Shape } from '../../public.ts';
 import { BoxRect } from './BoxRect.ts';
 import { BoxText } from './BoxText.ts';
 
@@ -8,6 +8,25 @@ export class Box extends Container {
   override get label(): string { return 'box#' + this.id; }
   override summary(): string { return ('g#' + this.id + ' ' + this.details()).trimEnd(); }
   clone(): Box { return this.copyChildrenTo(new Box(this.id)); }
+
+  override creationSummary(): string {
+    return `${this.label} created (${super.label} + ${this.part('rect').label} + ${this.part('label').label})`;
+  }
+
+  override moveFeedback(dx: number, dy: number): EditFeedback {
+    return { ...super.moveFeedback(dx, dy), undo: `${this.label} moved back by (${-dx},${-dy})` };
+  }
+
+  override attributeFeedback(attr: string, value: string): EditFeedback {
+    if (attr === 'fill') return { message: `${this.label} fill propagated to ${this.part('rect').id}` };
+    if (attr === 'label') {
+      return {
+        message: `${this.label} label updated: ${JSON.stringify(value)}`,
+        undo: `${this.label} label restored: ${JSON.stringify(this.part('label').text)}`,
+      };
+    }
+    return super.attributeFeedback(attr, value);
+  }
 
   static create(id: string, values: readonly string[]): Box {
     if (values.length !== 5) throw new Error('invalid parameters for box');
