@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "cli": "node src/main.ts",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test \"test/*.test.ts\" \"src/host/*.test.ts\" \"src/host/verify/*.test.mjs\" \"docs/metrics/*.test.ts\" src/host/verify/compare.mjs",
     "check": "tsc --noEmit",
     "test:core": "node --test test/editor.test.ts test/extensions.test.ts test/architecture.test.ts",
     "verify:compat": "node scripts/verify-compat.mjs",
@@ -16,6 +16,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "import-meta-resolve": "4.2.0",
     "sax": "^1.4.1"
   },
   "devDependencies": {
