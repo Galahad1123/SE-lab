@@ -1,75 +1,62 @@
-# SVG 编辑器 — Lab1 Phase 2 CLI 内核
+# SVG 编辑器 · Phase 2
 
-沿用 Phase 1 的同一个仓库，在保留原命令行为与输出的基础上，将 CLI 改为插件框架。当前完成组内第 1 项：CLI 内核、四个扩展点、内置命令和六种图形插件化、CLI 文档与验证。
+用命令编辑 SVG、按 id 查找元素、组合图形，并通过插件扩展图形、命令、属性行为和树标签。默认启动保留 Phase 1 的六种图形与 19 条命令。
 
-**当前不是全组 Phase 2 最终交付**：stats、dir、box、modified-star、配置加载器与 A/B 装配对比、度量脚本、VSCode 扩展、dsh 插件由其他负责人继续集成。保留 `final` 标签；全组验收后再打 `p2`。
+[架构与扩展点清单](doc/README.md) · [插件开发指南](doc/PLUGIN_GUIDE.md) · [验收步骤](doc/VALIDATION.md) · [CLI 度量](docs/metrics/freeze.md)
 
-本阶段交接标签为 `p2-cli-core`（2026-12-12），标记上述 CLI 内核与扩展框架的完成版本。已通过 TypeScript 检查、23 项自动测试及 3 组 Phase 1 逐字节兼容性验证。
+## 启动
 
-## 环境与启动
+使用 **Node.js 24+** 和 Git。在仓库根目录执行以下命令。项目直接运行 TypeScript 源码，无需编译到 dist。
 
-需要独立安装的 Node.js 24+、npm 和 Git。无需安装 Codex，也不要从 Codex 缓存复制依赖。
-
-在 PowerShell 中：
-
-```powershell
-cd C:\Users\32775\Desktop\SE
+```sh
 node --version
-npm.cmd --version
-npm.cmd install
-npm.cmd run cli
+pnpm install --frozen-lockfile
+node src/main.ts --plugins
 ```
 
-新环境可先 `git clone https://github.com/Galahad1123/SE-lab.git`，再进入仓库目录。已安装 pnpm 时也可 `pnpm install --frozen-lockfile`、`pnpm cli`；同一工作目录选择一种包管理器。PowerShell 的 `npm.cmd` 写法可避开 `npm.ps1` 执行策略限制。
+没有 pnpm 时可在新克隆中使用 `npm install --package-lock=false`。建议在同一目录只使用一种包管理器。Windows PowerShell 若限制执行 npm.ps1，可运行 `npm.cmd`。
 
-默认入口仍提供 19 条原有命令和 `rect / circle / ellipse / line / text / g`。输入 `help` 查看语法。终端有 `svg>` 提示符；重定向输入时不显示提示符。
+| 入口 | 行为 |
+|---|---|
+| `node src/main.ts` 或 `npm run cli` | 只装载内置命令和图形，不附加标签 |
+| `node src/main.ts --plugins` | 按[组合根](src/main.ts)的顺序装载 stats、dir、box 和 modified-star |
+| `node src/main.ts --config plugins.config.json` | 使用[配置文件](plugins.config.json)，默认示例和代码装配启用相同的四个包 |
 
-## 一次完成验证
+## 试一张流程图
 
-```powershell
-npm.cmd run verify
-```
-
-依次执行 TypeScript 检查、全部测试、与 Git `final` 的逐字节兼容性比较。当前应通过 23 组测试，以及 3 份历史会话对照；后续组员新增测试后总数会增加。兼容性脚本直接从 Git 读取 `final`，不切换当前分支，不修改该标签，不需要网络。
-
-分别验证：
-
-```powershell
-npm.cmd run check
-npm.cmd test
-npm.cmd run verify:compat
-npm.cmd run demo:extensions
-```
-
-最后一条用独立的契约示例插件展示四个扩展点：无文档命令、复合图形、行尾标签、多部件属性修改及整体 undo/redo。它不默认装配，也不是组员待开发的业务插件。
-
-## 手动检查
-
-启动 CLI 后输入：
+先用任一完整装配方式启动。以下是可直接粘贴的输入。每行执行一条命令，`#` 开头的行会被忽略。
 
 ```text
-init 800 600
-create rect r1 10 20 100 50 red
-move r1 30 0
+init 400 200
+create box n 20 40 120 60 "起点"
+set n label "开始"
 tree
+stats
 undo
-tree
-redo
-set r1 fill blue
-tree
 ```
 
-两次 `tree` 中 x 应先为 40，再恢复为 10。保存前完成 undo/redo 检查；第一阶段约定的成功文档操作仍建立历史屏障。保存 SVG 后需要刷新对应文件的预览。
+其中 `tree`、`stats` 和 `undo` 依次输出以下内容。一个框包含矩形和文字，统计时算一个容器、两个叶子。两条查询不占撤销步骤，撤销直接恢复原来的标题。
 
-默认尚未加载新业务插件，因此 `stats`、`dir` 报 unknown command，`create box ...` 报 unknown shape type；默认树没有新标签。这是当前交接基线的预期行为。
+```text
+svg (400x200) *
+└── g#n (box) *
+    ├── rect#n-rect x=20 y=40 width=120 height=60 fill=#4a90d9 *
+    └── text#n-label x=40 y=75 "开始" *
+rect: 1  text: 1  (total 2, containers 1)
+box#n label restored: "起点"
+```
 
-## 开发与交接
+输入 `help` 查看当前可用的命令。用 `save diagram.svg` 保存，再执行 `tree` 可以看到星号消失。输入 `dir` 可查看启动进程的当前目录，不需要先建立画布。交互终端显示 `svg>`，重定向输入时不输出提示符。
 
-- [CLI 架构、扩展点清单与 ADR](doc/README.md)
-- [插件与加载器接入指南](doc/PLUGIN_GUIDE.md)
-- [验证步骤与实际结果](doc/VALIDATION.md)
-- [第一阶段架构及原个人检查记录](doc/phase1.md)
+## 复验
 
-插件只依赖 `src/public.ts` 导出的公开领域抽象和接口。宿主装配在 `src/host/createApp.ts`，统一注册入口为 `app.registry.load(pluginInstance, manifest, options)`。动态加载器由装配负责人在 `src/host/` 实现，不能放进内核。
+使用包含 `final`、`p2-cli-core` 和完整历史的 Git 克隆。下载的 ZIP 缺少历史对象，不能用于基线回放或度量核对。
 
-当前没有 `--config` 加载功能，不能将默认启动当作配置装配验收。完整的 A/B 对比、Git 历史度量和 `p2` 收尾清单见开发文档。
+```sh
+npm run verify
+node docs/metrics/report.ts HEAD --check
+```
+
+第一条执行类型检查、内核和插件测试、宿主及度量测试、双装配对比和 Phase 1 回放。第二条从当前提交读取冻结报告，校验运行源码与统计结果。另可在[历史演示](src/host/verify/README.md)中取回两份独立的 box 接入提交，复查改动范围及保存文件。
+
+发布 `p2` 后，用 `node docs/metrics/report.ts p2 --check` 输出并核对从 `final` 到标签的实际增量。详见[度量口径](docs/metrics/README.md)。
