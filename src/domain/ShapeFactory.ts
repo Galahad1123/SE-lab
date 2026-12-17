@@ -16,8 +16,14 @@ export class ShapeFactory {
     if (!provider) throw new Error(`unknown shape type: ${element.tag} (is the plugin loaded?)`);
     return this.check(provider.read(element), element.id);
   }
-  private check(shape: Shape, id: string): Shape {
-    if (!(shape instanceof Shape) || shape.id !== id) throw new Error(`invalid shape provider result: ${id}`);
+  private check(shape: unknown, id: string): Shape {
+    if (!(shape instanceof Shape) || shape.id !== id) {
+      // 同步接口拒绝异步返回值，同时接住 Promise 后续的失败，避免进程退出。
+      if (shape && typeof (shape as PromiseLike<unknown>).then === 'function') {
+        Promise.resolve(shape).catch(() => {});
+      }
+      throw new Error(`invalid shape provider result: ${id}`);
+    }
     shape.validate();
     return shape;
   }
