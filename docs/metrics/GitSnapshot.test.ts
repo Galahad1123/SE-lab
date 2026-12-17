@@ -21,6 +21,10 @@ test('按 Git 两个标签比较，迁移文件分列，三组总和与增量一
   const [kernel, host, plugins, all] = counts;
   assert.equal(plugins[0], 0);
   assert.ok(plugins[1] > 0);
+  // 框架交接节点只含内置插件，子行不再计入三类合计。
+  const parts = report.split('\n').filter(row => /^\| 其中：/.test(row))
+    .map(row => row.split('|').slice(2, -1).map(Number));
+  assert.deepEqual(parts, [plugins, Array(6).fill(0)]);
   assert.deepEqual(all, kernel.map((v, i) => v + host[i] + plugins[i]));
   for (const [oldLines, newLines, deltaLines, oldCC, newCC, deltaCC] of counts) {
     assert.equal(deltaLines, newLines - oldLines);

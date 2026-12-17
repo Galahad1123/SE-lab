@@ -59,6 +59,7 @@ const duties: Record<string, string> = {
   'plugin-stats': '按出现顺序统计叶子与容器',
 };
 
+type Summary = Group | '合计' | '其中：内置插件' | '其中：可选插件';
 interface Entry extends Counts { group: Group; duty: string }
 
 export class GitSnapshot {
@@ -98,10 +99,13 @@ export class GitSnapshot {
     return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   }
 
-  private total(group: Group | '合计'): Counts {
+  private total(group: Summary): Counts {
     const result = { lines: 0, complexity: 0 };
-    for (const entry of this.files.values()) {
-      if (group !== '合计' && entry.group !== group) continue;
+    for (const [path, entry] of this.files) {
+      if (group === '其中：内置插件' || group === '其中：可选插件') {
+        if (entry.group !== '插件') continue;
+        if (path.startsWith('src/plugins/builtin-') !== (group === '其中：内置插件')) continue;
+      } else if (group !== '合计' && entry.group !== group) continue;
       result.lines += entry.lines;
       result.complexity += entry.complexity;
     }
@@ -135,7 +139,7 @@ export class GitSnapshot {
   }
 
   private render(base: GitSnapshot, title: string, target: string): string {
-    const summary = (['内核', '装配处', '插件', '合计'] as const).map(group => {
+    const summary = (['内核', '装配处', '插件', '其中：内置插件', '其中：可选插件', '合计'] as const).map(group => {
       const a = base.total(group), b = this.total(group);
       return `| ${group} | ${a.lines} | ${b.lines} | ${b.lines - a.lines} | ${a.complexity} | ${b.complexity} | ${b.complexity - a.complexity} |`;
     });
