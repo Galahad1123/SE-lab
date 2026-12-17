@@ -4,4 +4,5 @@ export abstract class Command {
   abstract undo(): SvgDocument;
   abstract redo(): SvgDocument;
   abstract get description(): string;
+  readonly undoMessage?: string;
 }

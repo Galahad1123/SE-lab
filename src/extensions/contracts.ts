@@ -68,10 +68,10 @@ export interface CommandContext {
   readonly path?: string;
   readonly shapes: ShapeCreation;
   readonly store: DocumentStore;
-  edit(message: string, action: (draft: SvgDocument) => void): string;
+  edit(message: string, action: (draft: SvgDocument) => void, undoMessage?: string): string;
   replace(document: SvgDocument, path: string | undefined, kind: 'init' | 'read' | 'resize'): void;
   saved(): void;
-  setAttribute(id: string, attr: string, value: string, message: string): string;
+  setAttribute(id: string, attr: string, value: string, message: string, undoMessage?: string): string;
   undo(): string;
   redo(): string;
   tree(id?: string): string;

@@ -50,13 +50,13 @@ export class Runtime implements CommandContext {
     this.editor.barrier(); this.baseline=this.document;
     this.notify('save',before);
   }
-  edit(message: string,action: (draft: SvgDocument)=>void): string {
+  edit(message: string,action: (draft: SvgDocument)=>void,undoMessage?: string): string {
     const before=this.document;
-    const result=this.editor.execute(new EditCommand(message,action));
+    const result=this.editor.execute(new EditCommand(message,action,undoMessage));
     this.notify('edit',before);
     return result;
   }
-  setAttribute(id: string,attr: string,value: string,message: string): string {
+  setAttribute(id: string,attr: string,value: string,message: string,undoMessage?: string): string {
     this.document.find(id);
     const matches=this.registry.attributes().filter(handler=>{
       const document=this.document;
@@ -69,7 +69,7 @@ export class Runtime implements CommandContext {
     return this.edit(message,draft=>{
       if (matches.length) syncVoid(matches[0].apply({document:draft,shape:draft.find(id)},attr,value),'apply');
       else draft.find(id).set(attr,value);
-    });
+    },undoMessage);
   }
   undo(): string { const before=this.document; const result=this.editor.undo(); this.notify('undo',before); return result; }
   redo(): string { const before=this.document; const result=this.editor.redo(); this.notify('redo',before); return result; }

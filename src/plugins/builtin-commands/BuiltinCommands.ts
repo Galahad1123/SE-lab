@@ -18,12 +18,23 @@ export default class BuiltinCommands implements Plugin {
       arity(a,2,Infinity); const [type,id,...values]=a; let parent: string|undefined;
       if (values.length>=2 && values.at(-2)==='in') { parent=values.pop(); values.pop(); }
       const shape=ctx.shapes.create(type,id,values);
-      return ctx.edit(`${shape.label} created${parent ? ` in g#${parent}`:''}`,d=>d.add(shape.clone(),parent));
+      return ctx.edit(`${shape.creationSummary()}${parent ? ` in g#${parent}`:''}`,d=>d.add(shape.clone(),parent));
     });
     add('delete','delete <id>',(a,ctx)=>{ arity(a,1); return ctx.edit(`${ctx.document.find(a[0]).label} deleted`,d=>d.delete(a[0])); });
-    add('move','move <id> <dx> <dy>',(a,ctx)=>{ arity(a,3); const dx=number(a[1]),dy=number(a[2]); return ctx.edit(`${ctx.document.find(a[0]).label} moved by (${dx},${dy})`,d=>d.find(a[0]).move(dx,dy)); });
+    add('move','move <id> <dx> <dy>',(a,ctx)=>{
+      arity(a,3);
+      const [id, x, y] = a;
+      const dx = number(x), dy = number(y);
+      const feedback = ctx.document.find(id).moveFeedback(dx, dy);
+      return ctx.edit(feedback.message, draft => draft.find(id).move(dx, dy), feedback.undo);
+    });
     add('scale','scale <id> <factor>',(a,ctx)=>{ arity(a,2); const f=number(a[1]); if (f<=0) throw new Error('scale factor must be positive'); return ctx.edit(`${ctx.document.find(a[0]).label} scaled by ${f}`,d=>d.find(a[0]).scale(f)); });
-    add('set','set <id> <attr> <value>',(a,ctx)=>{ arity(a,3); return ctx.setAttribute(a[0],a[1],a[2],`${ctx.document.find(a[0]).label} updated: ${a[1]}=${JSON.stringify(a[2])}`); });
+    add('set','set <id> <attr> <value>',(a,ctx)=>{
+      arity(a,3);
+      const [id, attr, value] = a;
+      const feedback = ctx.document.find(id).attributeFeedback(attr, value);
+      return ctx.setAttribute(id, attr, value, feedback.message, feedback.undo);
+    });
     add('group','group <newGid> <id1> [id2...]',(a,ctx)=>{ arity(a,2,Infinity); return ctx.edit(`g#${a[0]} created with ${a.length-1} children`,d=>{ const group=ctx.shapes.create('g',a[0]); if (!(group instanceof Container)) throw new Error('group provider must return a container'); d.group(a[0],a.slice(1),group); }); });
     add('ungroup','ungroup <gid>',(a,ctx)=>{ arity(a,1); return ctx.edit(`g#${a[0]} ungrouped`,d=>d.ungroup(a[0])); });
     add('addto','addto <gid> <id>',(a,ctx)=>{ arity(a,2); return ctx.edit(`${a[1]} moved into g#${a[0]}`,d=>d.addto(a[0],a[1])); });

@@ -1,4 +1,5 @@
 /** Stable plugin SDK. Plugins must not import host or internal implementations. */
+export type { EditFeedback } from './domain/EditFeedback.ts';
 export { Shape } from './domain/Shape.ts';
 export { Container } from './domain/Container.ts';
 export { SvgDocument } from './domain/SvgDocument.ts';
